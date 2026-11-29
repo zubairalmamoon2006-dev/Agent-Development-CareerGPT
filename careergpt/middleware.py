@@ -66,6 +66,17 @@ def _append_log(payload: dict) -> None:
         f.write(json.dumps(payload) + "\n")
 
 
+# IITB roll numbers: numeric (20xxxxxxx-26xxxxxxx, admission year first) or the
+# older alphanumeric format (19D070015, 22M1075). Stipends/years never match:
+# 40,000 has a comma, 2024-25 has a dash, 12345 is too short.
+_ROLL_RE = re.compile(r"(?<!\d)(?:2\d{8}|\d{2}[A-Za-z]\d{4,})(?!\d)")
+
+
+def scrub_roll_numbers(text: str) -> str:
+    """PII guard: roll numbers never reach the model or the user."""
+    return _ROLL_RE.sub("[roll number removed]", text or "")
+
+
 def write_tool_log(call: dict, status: str, error, latency_s: float) -> None:
     """JSONL log line. Args are redacted when long: resume/answer text never lands here."""
     redacted = {k: (f"<{len(v)} chars>" if isinstance(v, str) and len(v) > 300 else v)
@@ -110,6 +121,11 @@ def log_tool_calls(request, handler):
     except Exception as e:  # keep the agent alive; let it see the error
         status, error = "failure", str(e)
         result = ToolMessage(f"Tool error: {e}", tool_call_id=call["id"], status="error")
+    # PII guard: roll numbers are stripped from tool output before the model
+    # sees them, so they can never appear in an answer (defense in depth on
+    # top of the ingest-time scrub).
+    if isinstance(result, ToolMessage) and isinstance(result.content, str):
+        result = result.model_copy(update={"content": scrub_roll_numbers(result.content)})
     write_tool_log(call, status, error, time.time() - t0)
     return result
 

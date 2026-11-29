@@ -27,6 +27,32 @@ def test_normalize_never_overwrites_existing_source():
     assert normalize({"source": "placement_blog_2025"})["source"] == "placement_blog_2025"
 
 
+def test_load_records_scrubs_roll_numbers(tmp_path):
+    from ingest import load_records
+    rec = {"id": "x1",
+           "text": "Candidates: 200070085 (Congratulations) Stipend 40,000 INR Year 2024-25",
+           "metadata": {"candidate": "210040045", "year": "2024-25"}}
+    p = tmp_path / "r.jsonl"
+    p.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+    out = load_records(str(p))
+    assert "200070085" not in out[0]["document"]
+    assert "[roll number removed]" in out[0]["document"]
+    assert "40,000" in out[0]["document"] and "2024-25" in out[0]["document"]  # kept
+    assert out[0]["metadata"]["candidate"] == "[roll number removed]"
+    assert out[0]["metadata"]["year"] == "2024-25"
+
+
+def test_scrub_roll_numbers_pattern():
+    from careergpt.middleware import scrub_roll_numbers
+    assert scrub_roll_numbers("id 200070085 done") == "id [roll number removed] done"
+    assert scrub_roll_numbers("stipend 40,000 / 2024-25 / 12345") == "stipend 40,000 / 2024-25 / 12345"
+    assert scrub_roll_numbers("mixed 220010045 and 987654321") == "mixed [roll number removed] and 987654321"
+    assert scrub_roll_numbers("") == ""
+    # older alphanumeric roll formats
+    assert scrub_roll_numbers("19D070015 and 22M1075") == "[roll number removed] and [roll number removed]"
+    assert scrub_roll_numbers("Batch B2B and v2 API") == "Batch B2B and v2 API"
+
+
 def test_normalize_strips_auto_collection_field():
     assert "collection" not in normalize({"collection": "booklets", "year": 2025})
 

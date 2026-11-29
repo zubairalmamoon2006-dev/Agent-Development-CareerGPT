@@ -16,6 +16,7 @@ import argparse
 import json
 
 from careergpt.config import COLLECTIONS, EMBED_MODEL
+from careergpt.middleware import scrub_roll_numbers
 from careergpt import store
 
 
@@ -32,6 +33,12 @@ def load_records(path: str) -> list[dict]:
         data = json.load(open(path, encoding="utf-8"))
         records = data["records"] if isinstance(data, dict) else data
     for r in records:
+        # PII: drop roll numbers from stored chunks (and any metadata string).
+        r["document"] = scrub_roll_numbers(r.get("document") or "")
+        md = r.get("metadata")
+        if isinstance(md, dict):
+            r["metadata"] = {k: (scrub_roll_numbers(v) if isinstance(v, str) else v)
+                             for k, v in md.items()}
         assert r.get("id") and r.get("document"), f"record missing id/document: {r.get('id')}"
     return records
 
