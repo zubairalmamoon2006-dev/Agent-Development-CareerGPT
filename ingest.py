@@ -59,6 +59,8 @@ def friendly_source(meta: dict) -> str:
         return f"University Internship Booklet {meta.get('edition', '')}".strip()
     if st == "grad_booklet":
         return meta.get("source_document", "GRAD Booklet")
+    if meta.get("chunk_type"):        # placement-blog export: cite by year
+        return f"placement_blog_{meta['year']}" if meta.get("year") else "placement_blog"
     return meta.get("source_document") or meta.get("source") or "career_booklets"
 
 

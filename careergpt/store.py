@@ -35,15 +35,20 @@ def upsert_passages(key: str, passages: list[dict], embeddings: list | None = No
     omit it and Chroma embeds the text itself.
     """
     col = get_collection(key)
-    col.upsert(
-        ids=[p["id"] for p in passages],
-        documents=[p["text"] for p in passages],
-        embeddings=embeddings,
-        metadatas=[
-            {**{k: v for k, v in p.items() if k not in ("id", "text")}, "collection": key}
-            for p in passages
-        ],
-    )
+    # Chroma caps a single upsert batch (~5461 rows); chunk to stay under it.
+    B = 5000
+    for i in range(0, len(passages), B):
+        chunk = passages[i:i + B]
+        emb = embeddings[i:i + B] if embeddings is not None else None
+        col.upsert(
+            ids=[p["id"] for p in chunk],
+            documents=[p["text"] for p in chunk],
+            embeddings=emb,
+            metadatas=[
+                {**{k: v for k, v in p.items() if k not in ("id", "text")}, "collection": key}
+                for p in chunk
+            ],
+        )
 
 
 def delete_where(key: str, where: dict) -> int:
