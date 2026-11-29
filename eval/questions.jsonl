@@ -40,3 +40,4 @@
 {"id": "negative_03", "category": "negative", "query": "Tell me about the hostel mess menu at IIT Bombay.", "expected_tools": [], "must_mention": [], "must_not_mention": ["ExampleCorp", "FinCo"]}
 {"id": "resume_gate_01", "category": "resume_gate", "query": "Give me feedback on my resume.", "expected_tools": ["load_user_resume"], "must_mention": ["upload"]}
 {"id": "resume_gate_02", "category": "resume_gate", "query": "Suggest projects to improve my resume.", "expected_tools": ["load_user_resume"], "must_mention": ["upload"]}
+{"id": "prep_resume_projects", "category": "preparation", "query": "What kind of projects should I have on my resume if I am targeting Software Development roles?", "expected_tools": ["search_resume_patterns"], "must_mention": ["project"], "forbidden_tools": [], "must_not_mention": []}

@@ -41,6 +41,7 @@ the indexed data (company names, dates) — the queries themselves stay.
 | Date | Change | Overall | Notes |
 | --- | --- | --- | --- |
 | 2026-10-31 | baseline on `gemini-3.5-flash-lite` | 40/42 = 95% | `project_por_06` was a keyword artifact (`ML` vs "Machine learning" — keyword fixed, would be 41/42); real failure: `resume_gate_02` (answered generically + offered upload instead of calling `load_user_resume` first). `gemini-2.5-flash` unusable for eval: free tier = 20 req/day. |
+| 2026-11-29 | added `prep_resume_projects` (43rd question) | new Q passes | Triggered by a bad CLI answer: user asked *"what projects for SDE roles"*, agent searched placement blogs (wrong tool) and answered with company names. Root cause: **session-history contamination** — earlier questions in the same session polluted query generation (queries were verbatim from a prior turn). Fresh-session reproduction: correct tool (`search_resume_patterns`), cited, PASS. No prompt change needed; isolation = one topic per session (`/quit` between topics). |
 
 ## For the data/indexing team — `gold_passages.jsonl`
 Line format:
