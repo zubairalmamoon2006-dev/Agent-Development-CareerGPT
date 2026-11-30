@@ -75,3 +75,18 @@ def test_load_records_rejects_missing_id(tmp_path):
         raise AssertionError("expected AssertionError for missing id")
     except AssertionError as e:
         assert "missing id" in str(e)
+
+
+def test_load_records_dedupes_repeated_ids(tmp_path):
+    from ingest import load_records
+    p = tmp_path / "x.jsonl"
+    p.write_text("\n".join(json.dumps({"id": "a", "text": t, "metadata": {}}) for t in ("one", "two", "three")),
+                 encoding="utf-8")
+    out = load_records(str(p))
+    assert [r["id"] for r in out] == ["a", "a__1", "a__2"]
+
+
+def test_friendly_source_policy_doc_title():
+    from ingest import friendly_source
+    assert friendly_source({"source_type": "policy_pdf", "doc_title": "Student Placement Policy 2026-27"}) \
+        == "Student Placement Policy 2026-27"

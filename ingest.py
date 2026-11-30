@@ -40,6 +40,20 @@ def load_records(path: str) -> list[dict]:
             r["metadata"] = {k: (scrub_roll_numbers(v) if isinstance(v, str) else v)
                              for k, v in md.items()}
         assert r.get("id") and r.get("document"), f"record missing id/document: {r.get('id')}"
+    return _dedupe_ids(records)
+
+
+def _dedupe_ids(records: list[dict]) -> list[dict]:
+    """Some exports reuse an id for different chunks (e.g. repeated blog notices).
+    Upsert would silently keep only the last one, so suffix later repeats."""
+    seen: dict[str, int] = {}
+    for r in records:
+        rid = r["id"]
+        if rid in seen:
+            seen[rid] += 1
+            r["id"] = f"{rid}__{seen[rid]}"
+        else:
+            seen[rid] = 0
     return records
 
 
@@ -66,6 +80,8 @@ def friendly_source(meta: dict) -> str:
         return f"University Internship Booklet {meta.get('edition', '')}".strip()
     if st == "grad_booklet":
         return meta.get("source_document", "GRAD Booklet")
+    if st in ("policy_pdf", "blog_notice", "report", "rulebook") and meta.get("doc_title"):
+        return meta["doc_title"]      # policies export: cite the document title
     if meta.get("chunk_type"):        # placement-blog export: cite by year
         return f"placement_blog_{meta['year']}" if meta.get("year") else "placement_blog"
     return meta.get("source_document") or meta.get("source") or "career_booklets"
