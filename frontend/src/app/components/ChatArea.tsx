@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send, FileText, Database, BookOpen, Users, Loader2 } from 'lucide-react';
+import { Send, FileText, Database, BookOpen, Users, Loader2, Paperclip, X } from 'lucide-react';
 import { Card, CardContent } from './ui/card';
 import { Button } from './ui/button';
 import { Markdown } from './Markdown';
@@ -36,6 +36,13 @@ export function ChatArea({ onQuestionAsked, selectedTopic }: ChatAreaProps) {
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  // Resume text lives in sessionStorage (per tab) and is sent with each /chat call.
+  const [resumeName, setResumeName] = useState<string | null>(
+    () => sessionStorage.getItem('careergpt_resume_name')
+  );
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const lastTopicRef = useRef<string>('');
 
   const scrollToBottom = () => {
@@ -192,6 +199,48 @@ export function ChatArea({ onQuestionAsked, selectedTopic }: ChatAreaProps) {
     }
   };
 
+  const handleResumeSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-selecting the same file later
+    if (!file) return;
+    setUploadError(null);
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      setUploadError('Please choose a PDF file.');
+      return;
+    }
+    setIsUploading(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch(`${API_BASE}/resume`, { method: 'POST', body: form });
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try {
+          const body = await res.json();
+          if (body?.detail) detail = body.detail;
+        } catch {
+          /* non-JSON error body */
+        }
+        throw new Error(detail);
+      }
+      const data = await res.json();
+      sessionStorage.setItem('careergpt_resume', data.text);
+      sessionStorage.setItem('careergpt_resume_name', file.name);
+      setResumeName(file.name);
+    } catch (err: any) {
+      setUploadError(`Could not upload resume: ${err.message}`);
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const removeResume = () => {
+    sessionStorage.removeItem('careergpt_resume');
+    sessionStorage.removeItem('careergpt_resume_name');
+    setResumeName(null);
+    setUploadError(null);
+  };
+
   const handleKeyPress = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -287,7 +336,47 @@ export function ChatArea({ onQuestionAsked, selectedTopic }: ChatAreaProps) {
       {/* Input Area */}
       <div className="border-t border-gray-200 bg-white p-6">
         <div className="mx-auto max-w-3xl">
+          {(resumeName || uploadError) && (
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              {resumeName && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-3 py-1 text-xs text-primary">
+                  <FileText className="h-3 w-3" />
+                  Resume attached: {resumeName}
+                  <button
+                    type="button"
+                    onClick={removeResume}
+                    className="ml-1 rounded-full p-0.5 hover:bg-primary/20"
+                    title="Remove resume"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+              {uploadError && <span className="text-xs text-red-600">{uploadError}</span>}
+            </div>
+          )}
           <div className="mb-2 flex gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,application/pdf"
+              className="hidden"
+              onChange={handleResumeSelected}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isUploading}
+              title={resumeName ? 'Replace resume (PDF)' : 'Upload your resume (PDF) for personalized advice'}
+              className="px-3"
+            >
+              {isUploading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Paperclip className="h-4 w-4" />
+              )}
+            </Button>
             <input
               type="text"
               value={input}

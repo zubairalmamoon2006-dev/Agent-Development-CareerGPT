@@ -6,3 +6,6 @@ sentence-transformers
 python-dotenv
 pypdf
 pytest
+fastapi
+uvicorn
+python-multipart
