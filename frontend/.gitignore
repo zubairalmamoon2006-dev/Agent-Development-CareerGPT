@@ -1,0 +1,15 @@
+# dependencies (reinstall with: npm install)
+node_modules/
+
+# build output (rebuild with: npm run build)
+dist/
+
+# secrets — never commit
+.env
+.env.local
+.env.*.local
+
+# editor / OS noise
+.DS_Store
+Thumbs.db
+*.log
