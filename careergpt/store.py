@@ -71,5 +71,8 @@ def search(key: str, query: str, k: int = TOP_K, where: dict | None = None) -> s
         return f"No relevant passages found in '{key}'."
     blocks = []
     for i, (d, m, dist) in enumerate(zip(docs, metas, dists), 1):
+        if not d:  # stale/partial row (e.g. index rebuilt while the server was running)
+            continue
+        m = m or {}
         blocks.append(f"[{i}] source={m.get('source', 'unknown')} similarity={1 - dist:.2f}\n{d}")
     return "\n\n".join(blocks)
