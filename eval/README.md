@@ -10,7 +10,21 @@ python eval/run_eval.py --filter multi_part
 python eval/run_eval.py --limit 5
 python eval/run_eval.py --dry-run       # validate questions.jsonl, no LLM
 python eval/run_eval.py --fake          # offline plumbing check with a scripted model, no key
+python eval/run_eval.py --retrieval-only    # recall@5 / MRR only: local Chroma, no LLM, free
+python eval/run_eval.py --no-judge          # skip the faithfulness judge (saves ~1 call/question)
+python eval/run_eval.py --judge-file eval/results/<file>.json   # re-judge a saved run, no agent calls
 ```
+A full run scores three things, each reported separately:
+1. **Routing + terms** (original check): `passed` = right tools AND must_mention terms. `ROUTING` shows the
+   tools-only rate, since many `must_mention` terms still name dummy data (see below).
+2. **Retrieval** (`retrieval.py`): recall@5 and MRR on the search layer itself, raw question as the
+   query, independent of Gemini. Only questions with a `gold` field are scored.
+3. **Faithfulness** (`judge.py`): one Gemini call per answered question lists the answer's claims and marks
+   each supported / unsupported / contradicted by the chunks the agent actually retrieved in that run.
+   `memory_flag` = more than half the claims are unsupported, i.e. the answer is mostly model memory even
+   if it cites sources. Questions with no search-tool call (negative, resume_gate) are not judged.
+   Cost: about 3k input + 0.5k output tokens per question on `gemini-3.5-flash-lite`; `--judge-model`
+   picks another model, `--judge-sleep` paces calls (default 5 s) and 429s are retried.
 Results: printed table + `eval/results/<timestamp>-<model>.json` (gitignored).
 First real run = **the baseline**. Re-run after every prompt/tool-docstring change and
 record the delta here before keeping the change.
@@ -27,6 +41,7 @@ One JSON object per line:
 | `forbidden_tools` | tools that must NOT be called (used by negative questions) |
 | `must_mention` | substrings that must appear in the answer (case-insensitive) |
 | `must_not_mention` | substrings that must NOT appear (catches fabrication) |
+| `gold` | optional retrieval labels: list of `{"collection", "match", "query"?}` groups (below) |
 
 A question **passes** only if all tool rules AND all term rules hold.
 Categories: `company_role`, `timeline_process`, `preparation`, `project_por`, `policy`,
@@ -41,9 +56,23 @@ the indexed data (company names, dates) — the queries themselves stay.
 | Date | Change | Overall | Notes |
 | --- | --- | --- | --- |
 | 2026-10-31 | baseline on `gemini-3.5-flash-lite` | 40/42 = 95% | `project_por_06` was a keyword artifact (`ML` vs "Machine learning" — keyword fixed, would be 41/42); real failure: `resume_gate_02` (answered generically + offered upload instead of calling `load_user_resume` first). `gemini-2.5-flash` unusable for eval: free tier = 20 req/day. |
+| 2026-11-30 | +16 policy questions on real policies data, +salary-negotiation canary, `gold` labels on 32 questions; retrieval + faithfulness scoring | 44/60 overall, routing 56/60; recall@5 0.88, MRR 0.72; faithfulness 0.87, 5 memory-flagged | Run before this change: 31/43 overall, failures mostly dummy `must_mention` terms (ExampleCorp, FinCo, Kaggle, October). |
 | 2026-11-29 | added `prep_resume_projects` (43rd question) | new Q passes | Triggered by a bad CLI answer: user asked *"what projects for SDE roles"*, agent searched placement blogs (wrong tool) and answered with company names. Root cause: **session-history contamination** — earlier questions in the same session polluted query generation (queries were verbatim from a prior turn). Fresh-session reproduction: correct tool (`search_resume_patterns`), cited, PASS. No prompt change needed; isolation = one topic per session (`/quit` between topics). |
 
-## For the data/indexing team — `gold_passages.jsonl`
+## Retrieval labels — `gold`
+```json
+"gold": [{"collection": "policies",
+          "match": {"doc_title": "Resume (Verification|Proof Verification)", "text": "Self.Project"}}]
+```
+Each group is one information need. A retrieved chunk is relevant when every rule in `match` holds: the value
+is a case-insensitive regex searched in that metadata field (`text` = the chunk text); a list means all of its
+regexes must match. Rules are used instead of fixed chunk ids because the policies data has near-duplicate
+notices across seasons and ids change on re-ingest. `recall@5` = share of groups with a relevant chunk in the
+top 5; `MRR` = mean of 1/rank of the first relevant chunk (0 if none). Labels are rule-based proxies: a "miss"
+means no chunk matching the rule surfaced, so check the printed top-3 before blaming the retriever.
+
+## For the data/indexing team — `gold_passages.jsonl` (obsolete)
+Superseded by the `gold` field in `questions.jsonl`; its ids reference the deleted dummy rows.
 Line format:
 ```json
 {"query": "when does shortlisting for internships begin", "collection": "blogs", "gold_ids": ["dummy-blogs-1"]}

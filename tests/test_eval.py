@@ -58,6 +58,50 @@ def test_fake_agent_end_to_end():
     assert model_name == "fake-scripted"
     q = {"id": "smoke", "query": "anything", "expected_tools": ["search_placement_blogs"],
          "must_mention": ["ExampleCorp"]}
-    tools_called, answer = run_one(agent, q)
+    tools_called, answer, tool_outputs, tokens = run_one(agent, q)
     assert tools_called == ["search_placement_blogs"]
     assert "ExampleCorp" in answer
+    assert [t["tool"] for t in tool_outputs] == ["search_placement_blogs"]
+    assert set(tokens) == {"input", "output"}
+
+
+def test_gold_labels_are_well_formed():
+    import re
+    for q in load_questions(EVAL_DIR / "questions.jsonl"):
+        for g in q.get("gold", []):
+            assert g["collection"] in {"blogs", "booklets", "resumes", "policies"}, q["id"]
+            assert g["match"], q["id"]
+            for p in g["match"].values():
+                for pat in (p if isinstance(p, list) else [p]):
+                    re.compile(pat)
+
+
+def test_relevance_rules():
+    from eval.retrieval import is_relevant
+    meta = {"doc_title": "Resume Verification Guidelines 2026-27", "season": "2026-27"}
+    doc = "Self-Projects: Git repository ... The words Self Project must be mentioned."
+    assert is_relevant({"doc_title": "resume verification", "text": "self.project"}, meta, doc)
+    assert is_relevant({"text": ["git", "self project"]}, meta, doc)
+    assert not is_relevant({"text": ["git", "JEE"]}, meta, doc)
+    assert not is_relevant({"section": "Eligibility"}, meta, doc)   # missing field
+
+
+def test_judge_scoring_with_stub_model():
+    from types import SimpleNamespace
+    from eval.judge import judge_answer, summarize
+
+    class Stub:
+        def invoke(self, prompt):
+            assert "CONTEXT" in prompt and "Git repository" in prompt
+            return SimpleNamespace(content='```json\n{"claims": ['
+                '{"claim": "a", "verdict": "supported"},'
+                '{"claim": "b", "verdict": "unsupported"},'
+                '{"claim": "c", "verdict": "unsupported"}]}\n```',
+                usage_metadata={"input_tokens": 10, "output_tokens": 5})
+
+    outs = [{"tool": "search_institute_policies", "content": "[1] Git repository needed"}]
+    f = judge_answer(Stub(), "q", "answer text", outs)
+    assert f["n_claims"] == 3 and f["supported"] == 1 and f["memory_flag"]
+    assert judge_answer(Stub(), "q", "answer", [{"tool": "load_user_resume", "content": "x"}]) is None
+    s = summarize([{"id": "x", "faithfulness": f}, {"id": "y", "faithfulness": None}])
+    assert s["n_judged"] == 1 and s["memory_flagged"] == ["x"]
