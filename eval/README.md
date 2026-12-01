@@ -48,14 +48,22 @@ Categories: `company_role`, `timeline_process`, `preparation`, `project_por`, `p
 `multi_part` (≥2 tools), `negative` (off-topic / unanswerable — must not fabricate),
 `resume_gate` (asks for resume, none attached — must ask for an upload).
 
-**When the real data lands:** the `must_mention` terms were written against the dummy
-passages in `seed_dummy_data.py`. Sweep the file and replace them with real facts from
-the indexed data (company names, dates) — the queries themselves stay.
+**Keyword sweep (done 2026-12-01, Groups A+B):** the `must_mention` terms were written
+against the dummy passages in `seed_dummy_data.py`. Audited every term against the real
+collections with **word-boundary** matching (plain substring matching is wrong — `FinCo`
+matches inside *"Muthoot Fincorp"*). Two terms were truly absent: `ExampleCorp`, `FinCo`,
+spread over 8 questions that were unanswerable by construction. Groups A+B renamed the 5
+queries that named a fictional company (`Algoquant Fintech Limited`, `American Express`,
+`EXL Services`) and replaced the 3 stale terms with facts the agent actually emits
+(`FlexiEle`, `Orbit Markets`, `Quadeye`). Group C (swapping `must_not_mention` on the
+3 negative questions to real names) is **deliberately deferred** — it risks false failures
+when a refusal helpfully names a real company.
 
 ## Decision log
 | Date | Change | Overall | Notes |
 | --- | --- | --- | --- |
 | 2026-10-31 | baseline on `gemini-3.5-flash-lite` | 40/42 = 95% | `project_por_06` was a keyword artifact (`ML` vs "Machine learning" — keyword fixed, would be 41/42); real failure: `resume_gate_02` (answered generically + offered upload instead of calling `load_user_resume` first). `gemini-2.5-flash` unusable for eval: free tier = 20 req/day. |
+| 2026-11-30 | `BASE_PROMPT` **Format block**: mandate `###` subheadings, one bullet per line, 2–3 sentence paragraphs, bold key terms (commit `09bb284`) | 31/43 = 72% | **Backfilled 2026-12-01** — the run happened but this entry was never written. `resume_gate_01`/`02` both PASS, closing the earlier `resume_gate_02` failure. Failures were dominated by `missing_terms` pointing at deleted dummy data (`ExampleCorp`, `FinCo`, `Kaggle`, `October`, `E-Cell`, `data analyst`); `multi_part_05` failed on a missing tool call. Score not meaningful until the keyword sweep. |
 | 2026-11-30 | +16 policy questions on real policies data, +salary-negotiation canary, `gold` labels on 32 questions; retrieval + faithfulness scoring | 44/60 overall, routing 56/60; recall@5 0.88, MRR 0.72; faithfulness 0.87, 5 memory-flagged | Run before this change: 31/43 overall, failures mostly dummy `must_mention` terms (ExampleCorp, FinCo, Kaggle, October). |
 | 2026-11-29 | added `prep_resume_projects` (43rd question) | new Q passes | Triggered by a bad CLI answer: user asked *"what projects for SDE roles"*, agent searched placement blogs (wrong tool) and answered with company names. Root cause: **session-history contamination** — earlier questions in the same session polluted query generation (queries were verbatim from a prior turn). Fresh-session reproduction: correct tool (`search_resume_patterns`), cited, PASS. No prompt change needed; isolation = one topic per session (`/quit` between topics). |
 
