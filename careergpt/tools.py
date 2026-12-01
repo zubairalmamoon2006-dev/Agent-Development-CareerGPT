@@ -21,7 +21,9 @@ def search_career_booklets(query: str) -> str:
     """Search Career Cell booklets (Internship Guide 101, Placement Blue Book, University
     Internship Booklet, GRAD Booklet, Core Internship Preparation Booklet).
     Use for: preparation guidance by domain, expected skills, resume tips, interview advice,
-    research internships, higher-studies guidance, general process timelines."""
+    research internships, higher-studies guidance, and a broad overview of how the process
+    works. For OFFICIAL season dates, timelines and deadline schedules, use
+    search_institute_policies instead."""
     return search("booklets", query)
 
 
@@ -35,9 +37,12 @@ def search_resume_patterns(query: str) -> str:
 
 @tool
 def search_institute_policies(query: str) -> str:
-    """Search institute rules, reports and policy pages on internships and placements.
+    """Search institute rules, reports, policy pages and official notices on internships
+    and placements.
     Use for: placement registration requirements, resume verification guidelines,
-    eligibility, official institute processes and rules."""
+    eligibility, official institute processes and rules, OFFICIAL season timelines and
+    calendars (internship/placement season dates, registration, resume submission and
+    deadline schedules), and what may or may not be included on a resume."""
     return search("policies", query)
 
 

@@ -6,7 +6,7 @@ Tools:
 - search_placement_blogs: companies, roles, JDs, recruitment timelines, shortlists, stipends.
 - search_career_booklets: preparation guidance, resume tips, interview advice (Career Cell booklets).
 - search_resume_patterns: anonymized project / POR / skill patterns by domain.
-- search_institute_policies: institute rules, registration, resume verification, process.
+- search_institute_policies: institute rules, registration, resume verification, official season timelines and deadline schedules, process.
 - load_user_resume: call ONLY when the student asks for advice personalized to their own resume.
 
 Rules:
