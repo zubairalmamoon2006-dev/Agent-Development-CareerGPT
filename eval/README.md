@@ -29,6 +29,20 @@ Results: printed table + `eval/results/<timestamp>-<model>.json` (gitignored).
 First real run = **the baseline**. Re-run after every prompt/tool-docstring change and
 record the delta here before keeping the change.
 
+### ⚠️ Quota budget — read before running
+A full run costs **~315 requests** (≈4 ReAct calls + 1 judge call per question × 63).
+The free tier on `gemini-3.5-flash-lite` is **500 requests/day, resetting midnight
+Pacific (= 13:30 IST)**. That allows **one full run per day**, leaving ~185 calls for
+chatting with the frontend — `server.py` uses the *same* API key, so UI usage eats the
+same pool.
+
+**2026-12-01: three full runs in one day exhausted the quota mid-run.** The harness has
+no quota guard, so every call retried 3× and the run hung for an hour producing nothing
+(Python block-buffers stdout when piped, so the progress lines were lost and only the
+stderr warnings showed). Before a full run: spend one call on a `--limit 1` check, and
+prefer `--filter <category>` or `--no-judge` for iteration. Never plan more than one
+full run per quota day.
+
 ## Question file — `questions.jsonl`
 One JSON object per line:
 ```json
