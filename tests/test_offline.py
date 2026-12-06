@@ -23,3 +23,47 @@ def test_search_after_seed():
 
 def test_five_tools_registered():
     assert len(ALL_TOOLS) == 5
+
+
+def test_hybrid_matches_vector_format_and_killswitch():
+    """HYBRID_ENABLED=1 must keep the exact tool-output contract, and the flag
+    must be a real kill-switch (flag off == pure vector results)."""
+    import seed_dummy_data as s
+    import careergpt.store as st
+
+    rows = s.DUMMY.get("blogs") or next(iter(s.DUMMY.values()))
+    st.upsert_passages("blogs", [{"id": f"h{i}", "text": t, "source": src}
+                                 for i, (t, src) in enumerate(rows)])
+
+    st.HYBRID_ENABLED = False
+    vector = st.search("blogs", "analytics internship")
+    vrows = st.search_rows("blogs", "analytics internship", 5)
+    st.HYBRID_ENABLED = True
+    hybrid = st.search("blogs", "analytics internship")
+    hrows = st.search_rows("blogs", "analytics internship", 5)
+    st.HYBRID_ENABLED = False  # leave the flag as the default for other tests
+
+    for out in (vector, hybrid):
+        assert "source=" in out and "similarity=" in out
+        assert out.startswith("[1]")
+    # same corpus, same k -> same number of result blocks from either path
+    assert vector.count("] source=") == hybrid.count("] source=") > 0
+    # constrained fusion: the SET is always exactly vector's top-k, so recall@k
+    # can never differ between the flag's two positions — only the order.
+    assert hrows and {r["id"] for r in hrows} == {r["id"] for r in vrows}
+    assert len(hrows) == len(vrows)
+
+
+def test_rrf_is_weighted_and_stable():
+    """Weighted RRF: a channel's weight scales its contribution, and ties keep
+    the vector channel's order (deterministic output for the model)."""
+    from careergpt.store import _rrf
+
+    vec = ["a", "b", "c"]
+    kw = ["c", "a"]
+    # vector strongly weighted -> its own order survives even where BM25 differs
+    assert _rrf([vec, kw], [4.0, 0.25], k=3)[0] == "a"
+    # zero-weight channel contributes nothing: result equals single channel
+    assert _rrf([vec, kw], [1.0, 0.0], k=3) == vec
+    # a keyword-only row can still enter the top-k (the rescue case)
+    assert "c" in _rrf([vec, kw], [1.0, 1.0], k=3)

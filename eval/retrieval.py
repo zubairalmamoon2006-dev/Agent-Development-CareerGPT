@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 
 from careergpt.config import TOP_K
-from careergpt.store import get_collection
+from careergpt.store import search_rows
 
 
 def _field_ok(pattern, value) -> bool:
@@ -41,14 +41,13 @@ def is_relevant(match: dict, meta: dict, doc: str) -> bool:
 
 
 def retrieve(key: str, query: str, k: int = TOP_K) -> list[tuple[str, dict, str]]:
-    """Same query the search tools run (store.search), but returning raw rows."""
-    col = get_collection(key)
-    n = col.count()
-    if n == 0:
-        return []
-    res = col.query(query_texts=[query], n_results=min(k, n))
-    rows = zip(res["ids"][0], res["metadatas"][0], res["documents"][0])
-    return [(i, m or {}, d) for i, m, d in rows if d]  # skip stale rows like store.search
+    """Same rows the search tools run (store.search_rows), as (id, meta, doc).
+
+    One retrieval path for agent and eval, so the free recall@k gate measures
+    exactly what the model sees — including the hybrid channel when
+    HYBRID_ENABLED=1.
+    """
+    return [(r["id"], r["metadata"], r["document"]) for r in search_rows(key, query, k)]
 
 
 def score_retrieval(q: dict, k: int = TOP_K, cache: dict | None = None) -> dict | None:

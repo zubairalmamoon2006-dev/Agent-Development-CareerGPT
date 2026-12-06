@@ -48,6 +48,12 @@ CHROMA_DIR = _resolve(os.getenv("CHROMA_DIR", "./chroma_db"))
 # Must be the SAME model used at indexing time and query time.
 EMBED_MODEL = os.getenv("EMBED_MODEL", "all-MiniLM-L6-v2")
 TOP_K = int(os.getenv("TOP_K", "5"))
+# Hybrid search: a BM25 keyword channel that REORDERS the vector channel's own
+# top-k (RRF). The returned set is always vector's top-k, so recall@k cannot
+# change — only the order. "0" = pure vector (the pre-hybrid behaviour), "1" =
+# hybrid. Set in .env or the environment; flipping back to "0" reverts with no
+# code change.
+HYBRID_ENABLED = os.getenv("HYBRID_ENABLED", "0").strip().lower() in ("1", "true", "yes")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 TOOL_LOG_PATH = _resolve(os.getenv("TOOL_LOG_PATH", "./logs/tool_calls.jsonl"))
 # Hard cap on resume text injected into the prompt (context + cost guard).

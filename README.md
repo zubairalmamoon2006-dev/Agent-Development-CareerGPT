@@ -58,6 +58,7 @@ cd frontend; npm i; npm run dev # terminal 2 → http://localhost:5173
 | `EMBED_MODEL` | `all-MiniLM-L6-v2` | Embedding model — **must match at index and query time** |
 | `CHROMA_DIR` | `./chroma_db` | Chroma persistence dir, anchored at repo root |
 | `TOP_K` | `5` | Chunks returned per search |
+| `HYBRID_ENABLED` | `0` | `1` = BM25 keyword channel **reorders** vector's top-k (reciprocal rank fusion) — same chunks, better order; `0` = pure vector |
 | `TOOL_LOG_PATH` | `./logs/tool_calls.jsonl` | Tool-call audit log |
 | `MAX_RESUME_CHARS` | `8000` | Hard cap on resume text injected into the prompt |
 
