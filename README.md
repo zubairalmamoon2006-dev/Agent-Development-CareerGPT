@@ -244,7 +244,7 @@ A question passes only if **all** tool rules **and** all term rules hold.
 `policy`, `multi_part` (≥2 tools), `negative` (off-topic — must not fabricate),
 `resume_gate` (no resume attached — must ask for an upload).
 
-**Current set: 63 questions, 35 with `gold` retrieval labels.**
+**Current set: 70 questions, 42 with `gold` retrieval labels.**
 
 ### Retrieval labels — `gold`
 
@@ -266,7 +266,7 @@ top-3 before blaming the retriever.
 
 ### ⚠️ Quota budget — read before running
 
-A full run costs **~315 requests** (≈4 ReAct calls + 1 judge call per question × 63).
+A full run costs **~350 requests** (≈4 ReAct calls + 1 judge call per question × 70).
 The free tier on `gemini-3.5-flash-lite` is **500 requests/day, resetting midnight
 Pacific (= 13:30 IST)**. That allows **one full run per day**, leaving ~185 calls for
 chatting with the frontend — `server.py` uses the *same* API key, so UI usage eats
@@ -455,6 +455,12 @@ and are not directly comparable):
 **Retrieval:** recall@5 **0.86** · MRR **0.70**
 `blogs` 1.00 · `policies` 0.96 · `booklets` 0.83 · **`resumes` 0.40**
 
+*These are from this run's question set (35 `gold`-labeled). `questions.jsonl`
+grew to 42 labeled on 2026-12-07 when 7 abbreviation questions were added —
+`python eval/run_eval.py --retrieval-only` now prints recall@5 **0.86** · MRR
+**0.69**. The original 35 are unchanged; see the decision log in
+`eval/README.md`.*
+
 **Faithfulness:** mean **0.949** (435/457 claims supported) · **0** memory-flagged ·
 2 contradictions (both `multi_part`) · judge coverage 59/63.
 
@@ -516,7 +522,7 @@ careergpt/
 │   └── tools.py             # 5 tools (docstrings = routing logic)
 ├── eval/
 │   ├── README.md            # question schema, gold labels, DECISION LOG
-│   ├── questions.jsonl      # 63 questions (35 with gold labels)
+│   ├── questions.jsonl      # 70 questions (42 with gold labels)
 │   ├── run_eval.py          # runner
 │   ├── retrieval.py         # recall@5 / MRR
 │   ├── judge.py             # faithfulness judge

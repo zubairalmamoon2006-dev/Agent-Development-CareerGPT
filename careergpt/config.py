@@ -46,7 +46,18 @@ COLLECTIONS = {
 
 CHROMA_DIR = _resolve(os.getenv("CHROMA_DIR", "./chroma_db"))
 # Must be the SAME model used at indexing time and query time.
+# NOTE: bge-base-en-v1.5 was built and gate-tested on 2026-12-07 but NOT adopted
+# — it lost to all-MiniLM-L6-v2 on our own labeled set (recall@5 0.83 vs 0.86;
+# see eval/bge_gate_report.md). This default must keep matching ./chroma_db:
+# a mismatch fails LOUD (768-dim query vs 384-dim index raises InvalidArgumentError),
+# but it still breaks the working agent. migrate_bge.py sets this via env before
+# importing config, so flipping the default back is only correct once the index
+# has actually been swapped.
 EMBED_MODEL = os.getenv("EMBED_MODEL", "all-MiniLM-L6-v2")
+# Device the embedding model runs on: "cpu" (default) or "cuda". Queries are a
+# single vector and are fine on cpu; the bulk re-embedding migration script
+# (migrate_bge.py) sets cuda to move ~39k passages quickly.
+EMBED_DEVICE = os.getenv("EMBED_DEVICE", "cpu")
 TOP_K = int(os.getenv("TOP_K", "5"))
 # Hybrid search: a BM25 keyword channel that REORDERS the vector channel's own
 # top-k (RRF). The returned set is always vector's top-k, so recall@k cannot
@@ -54,6 +65,21 @@ TOP_K = int(os.getenv("TOP_K", "5"))
 # hybrid. Set in .env or the environment; flipping back to "0" reverts with no
 # code change.
 HYBRID_ENABLED = os.getenv("HYBRID_ENABLED", "0").strip().lower() in ("1", "true", "yes")
+# Abbreviation expansion: when a query contains a student abbreviation the
+# corpus only spells out in full ("Amex" -> "American Express"), search the
+# original AND the expanded query and fuse the two vector channels (RRF, weights
+# in store._rrf). The alias table and its per-collection safety scoping live in
+# store.py; the dictionary is data, not config, because which aliases are safe
+# depends on what is actually indexed.
+#
+# Default "1": on the free gate (eval/gate_expand.py, 2026-12-07) it fixed 6 of
+# 7 abbreviation questions that score 0 today, moved overall recall@5 0.714 ->
+# 0.857 and MRR 0.581 -> 0.692, and left all 63 pre-existing questions
+# byte-identical (no alias occurs in their queries), so the documented baseline
+# 0.857/0.698 is unchanged. Costs one extra embed+query only when an alias
+# actually fires (~0.1 s). "0" = single-channel, the original behaviour; set it
+# in .env or the environment to revert with no code change.
+EXPAND_ENABLED = os.getenv("EXPAND_ENABLED", "1").strip().lower() in ("1", "true", "yes")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 TOOL_LOG_PATH = _resolve(os.getenv("TOOL_LOG_PATH", "./logs/tool_calls.jsonl"))
 # Hard cap on resume text injected into the prompt (context + cost guard).

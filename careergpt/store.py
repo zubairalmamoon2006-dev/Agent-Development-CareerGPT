@@ -8,7 +8,11 @@ the eval always measures exactly what the agent will see. With HYBRID_ENABLED=1
 a BM25 keyword channel REORDERS the vector channel's own top-k (reciprocal rank
 fusion) — the returned set is always exactly vector's top-k, so recall@k cannot
 change, only the order the model sees the chunks in. With the flag off it is the
-original pure-vector search.
+original pure-vector search. EXPAND_ENABLED=1 adds a second vector channel: the
+query rewritten with any student abbreviation it carries spelled out ("Amex" ->
+"American Express"), fused with the original by RRF. Unlike hybrid that one CAN
+change which rows come back — it exists to fix queries whose abbreviation never
+occurs in the indexed text.
 """
 import re
 from functools import lru_cache
@@ -17,7 +21,8 @@ import chromadb
 import numpy as np
 from chromadb.utils import embedding_functions
 
-from .config import CHROMA_DIR, COLLECTIONS, EMBED_MODEL, HYBRID_ENABLED, TOP_K
+from .config import (CHROMA_DIR, COLLECTIONS, EMBED_DEVICE, EMBED_MODEL,
+                     EXPAND_ENABLED, HYBRID_ENABLED, TOP_K)
 
 
 @lru_cache(maxsize=1)
@@ -25,9 +30,75 @@ def _client():
     return chromadb.PersistentClient(path=CHROMA_DIR)
 
 
+# --- query-side instruction ------------------------------------------------- #
+# Some embedding models are trained so QUERIES carry a fixed instruction while
+# PASSAGES must not. BGE's model card, footnote [1]: "If you need to search the
+# relevant passages to a query, we suggest to add the instruction to the query
+# ... In all cases, no instruction needs to be added to passages." Its FAQ 3
+# recommends the instruction specifically for "short queries to find long
+# related documents" -- exactly what the agent's search tools do.
+#
+# Chroma already separates the two sides: Collection.query(query_texts=...)
+# calls ef.embed_query(), while adding documents calls ef(). The base
+# embed_query() is literally `return self.__call__(input)` (chromadb/api/types.py),
+# so models that need no instruction are unaffected by this subclass.
+_QUERY_INSTRUCTIONS = {
+    # English BGE models share one instruction (original and v1.5 alike).
+    "bge-base-en": "Represent this sentence for searching relevant passages: ",
+    "bge-large-en": "Represent this sentence for searching relevant passages: ",
+    "bge-small-en": "Represent this sentence for searching relevant passages: ",
+}
+
+
+def _query_instruction(model_name: str) -> str:
+    for stem, instruction in _QUERY_INSTRUCTIONS.items():
+        if stem in model_name:
+            return instruction
+    return ""
+
+
+# NOTE: the class deliberately keeps the inherited name()
+# ("sentence_transformer"). chromadb validates that name against the config
+# persisted in each collection (validate_embedding_function_conflict_on_get)
+# and raises if it differs -- so renaming would break the live index and every
+# teammate's unzipped chroma_db. Renaming would buy nothing anyway: chroma does
+# not rebuild an EF from persisted config on get (it falls back to its own
+# 384-dim default), so build_from_config would never run. What matters is that
+# store.get_collection() always hands chroma THIS object, which is what makes
+# embed_query() reachable.
+class _EmbeddingFunction(embedding_functions.SentenceTransformerEmbeddingFunction):
+    """SentenceTransformer EF that applies the model's query instruction.
+
+    Documents go through ``__call__`` (no instruction); queries arriving as
+    ``query_texts`` go through ``embed_query`` (instruction prefixed). Because
+    the asymmetry lives here, search_rows(), eval/retrieval.py, trace_server.py
+    and the probes all keep passing plain query text and stay correct.
+
+    The EF must be handed to every get_collection() call -- store.get_collection
+    does this -- because chroma falls back to its own 384-dim default when none
+    is given, which would then fail loudly against a 768-dim index.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.query_instruction = _query_instruction(self.model_name)
+        if self.query_instruction:
+            # BGE's model card recommends unit-length vectors. Under chroma's
+            # cosine space this cannot change ranking (cosine is scale
+            # invariant), but it keeps the vectors valid if hnsw:space is ever
+            # switched to inner product.
+            self.normalize_embeddings = True
+
+    def embed_query(self, input):
+        if not self.query_instruction:
+            return super().embed_query(input)   # base: falls back to __call__
+        texts = [input] if isinstance(input, str) else list(input)
+        return self([self.query_instruction + t for t in texts])
+
+
 @lru_cache(maxsize=1)
 def _embedder():
-    return embedding_functions.SentenceTransformerEmbeddingFunction(model_name=EMBED_MODEL)
+    return _EmbeddingFunction(model_name=EMBED_MODEL, device=EMBED_DEVICE)
 
 
 def get_collection(key: str):
@@ -89,6 +160,18 @@ _RRF_K = 60  # RRF smoothing constant (Cormack et al. 2009)
 # 0.7629 from r=3 to r=16. This sits inside that plateau rather than on the peak.
 _RRF_W_VEC = 1.0
 _RRF_W_BM25 = 4.0
+
+# Channel weights for query-expansion fusion (original query, expanded query);
+# only read when EXPAND_ENABLED. Chosen on the abbreviation gate — 7 questions
+# that fail today plus 3 that already work: 1:2 fixes 6/7 with no regression on
+# the 3, while weighting the original higher (2:1) fixes 0/7, because the
+# expanded channel is the only one that can reach the gold chunk. RRF is
+# scale-invariant, so only the ratio matters; higher expansion ratios (up to
+# 64:1) scored no better than 1:2 on that set, and 1:1 scored worse (MRR 0.55
+# vs 0.77) because rows both queries agree on then outrank gold that only the
+# expansion finds.
+_RRF_W_ORIG = 1.0
+_RRF_W_EXP = 2.0
 
 # key -> (row count at build time, BM25Okapi, ids aligned with its corpus)
 _bm25_cache: dict[str, tuple] = {}
@@ -153,9 +236,14 @@ def _bm25_ranks(key: str, query: str, limit: int, allowed: set | None = None) ->
 def _rrf(channels: list[list[str]], weights: list[float], k: int) -> list[str]:
     """Weighted reciprocal rank fusion: score = sum_c w_c / (RRF_K + rank_c).
 
-    Used by constrained fusion, where both channels rank the SAME ids (the
-    vector channel's top-k), so this can only permute that set — never add or
-    drop a row. BM25 outranks the vector channel here because within an already
+    Two callers, two different invariants. In constrained hybrid fusion both
+    channels rank the SAME ids (the vector channel's top-k), so this can only
+    permute that set — never add or drop a row. In query-expansion fusion the
+    channels rank DIFFERENT ids (original query vs abbreviated rewrite), so rows
+    may enter from the expanded channel; the original's weight keeps a row both
+    queries agree on above a row only the expansion found.
+
+    BM25 outranks the vector channel in the hybrid case because within an already
     correct set the keyword match is the better tie-breaker: on
     eval/questions.jsonl it lifts the first relevant chunk to rank 1 on 25 of 36
     gold groups (vector alone: 20). Ties keep channel order (vector first), so a
@@ -177,6 +265,54 @@ def _vector_rows(res: dict) -> list[dict]:
         rows.append({"id": cid, "document": d, "metadata": m or {},
                      "similarity": 1 - dist})
     return rows
+
+
+# --------------------------------------------------------------------------- #
+# abbreviation expansion: students write "amex", the index says "American
+# Express". Word-boundary count over all 39,414 indexed chunks decides both the
+# entry and its scope, per collection:
+#   abbrev count == 0    -> the abbreviation carries no signal here, so
+#                           spelling it out cannot discard a working match;
+#   full form count >=10 -> the full form is attested here, so the rewritten
+#                           query actually lands on chunks.
+# Both numbers must hold IN THAT COLLECTION, which is why scoping is per
+# collection and not global. `gs` is the reason: 0 occurrences in blogs (34 for
+# "goldman sachs") but 28 in the booklets where it means General Studies (UPSC)
+# and 3 in resumes where it is Seth GS Medical College / GS Works — same three
+# letters, different organisations. `amex` fails the same test in booklets (2)
+# and resumes (4), so it too is blogs-only.
+#
+# Re-audit when the corpus grows (teammates are still sending booklet chunks):
+# the criterion is a count over indexed text, so new chunks containing an
+# abbreviation in a collection it is scoped out of are exactly what to look for.
+# --------------------------------------------------------------------------- #
+
+_ALIASES: dict[str, tuple[str, set[str]]] = {
+    "amex": ("American Express", {"blogs"}),
+    "gs":   ("Goldman Sachs",    {"blogs"}),
+    "bofa": ("Bank of America",  {"blogs"}),
+    "mck":  ("McKinsey",         {"blogs", "resumes"}),
+    "bcg":  ("Boston Consulting", {"blogs"}),
+    "cts":  ("Cognizant",        {"blogs"}),
+}
+
+
+def _expand_query(query: str, key: str) -> str | None:
+    """Query with student abbreviations spelled out, or None if none applies.
+
+    Case-insensitive, whole-word, only in the collections the alias is scoped to
+    (`gs` inside "msgs" must not fire). The caller never replaces the original
+    query with this: it embeds both and fuses them, so a wrong expansion costs
+    rank rather than removing the evidence the user's own words produced.
+    """
+    out, fired = query, False
+    for ab, (full, keys) in _ALIASES.items():
+        if key not in keys:
+            continue
+        new = re.sub(rf"\b{re.escape(ab)}\b", full, out, flags=re.IGNORECASE)
+        if new != out:
+            out, fired = new, True
+    return out if fired else None
 
 
 def search_rows(key: str, query: str, k: int = TOP_K,
@@ -202,20 +338,45 @@ def search_rows(key: str, query: str, k: int = TOP_K,
     out of top-5 on one real agent query (eval `policy_01`, term 'portal' moved
     rank 5 -> 6) for no measurable recall gain anywhere. Reordering-only keeps
     the gains and makes that failure mode impossible.
+
+    EXPAND_ENABLED=1 -> a second vector channel. If the query carries an
+    abbreviation the corpus spells out in full (see _ALIASES), that rewrite is
+    embedded too and the two top-k sets are fused (RRF, original : expanded =
+    1 : 2). This is the one flag here that CAN change which rows come back: it
+    exists because "amex" occurs in 0 indexed chunks while "american express"
+    occurs in 118, so the original query has nothing to match and the rewrite is
+    the only channel that can retrieve. Fusing rather than replacing keeps the
+    user's own words in the running — a row both queries agree on outscores one
+    only the expansion found.
     """
     col = get_collection(key)
     n = col.count()
     if n == 0:
         return []
+    alt = _expand_query(query, key) if EXPAND_ENABLED else None
     vrows = _vector_rows(col.query(query_texts=[query], n_results=min(k, n),
                                    where=where))
+    if alt and vrows:
+        erows = _vector_rows(col.query(query_texts=[alt], n_results=min(k, n),
+                                       where=where))
+        if erows:
+            # Shared ids keep the ORIGINAL row: `similarity` should describe the
+            # query the caller actually asked, not the rewritten one.
+            pos = {r["id"]: r for r in erows}
+            pos.update({r["id"]: r for r in vrows})
+            order = _rrf([[r["id"] for r in vrows], [r["id"] for r in erows]],
+                         [_RRF_W_ORIG, _RRF_W_EXP], k=k)
+            vrows = [pos[cid] for cid in order if cid in pos]
     if not HYBRID_ENABLED or not vrows:
         return vrows
 
     # Reorder vector's own top-k with the keyword channel. Restricted to the ids
     # vector already chose: BM25 can promote or demote within the set, never add.
+    # When expansion fired the keyword channel searches the rewritten query too —
+    # "amex" matches nothing in the index, so BM25 on the original would be a
+    # no-op exactly where the keyword channel could help most.
     v_ids = [r["id"] for r in vrows]
-    kw = _bm25_ranks(key, query, len(v_ids), allowed=set(v_ids))
+    kw = _bm25_ranks(key, alt or query, len(v_ids), allowed=set(v_ids))
     order = _rrf([v_ids, kw], [_RRF_W_VEC, _RRF_W_BM25], k=len(v_ids))
     pos = {r["id"]: r for r in vrows}
     return [pos[cid] for cid in order if cid in pos]
