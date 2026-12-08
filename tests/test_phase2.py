@@ -47,6 +47,23 @@ def test_extract_sources_from_tool_messages():
     assert extract_sources([HUMAN]) == set()
 
 
+def test_extract_sources_keeps_labels_with_spaces():
+    # Resume and booklet labels contain spaces; they used to be cut to
+    # "placement" / "University", which the UI then showed as "Booklets".
+    tool = ToolMessage(
+        "[1] source=placement resume repository 2026-27 / SDE / TruckX similarity=0.71\nx\n\n"
+        "[2] source=University Internship Booklet 2026-27 similarity=0.66\ny\n\n"
+        "[1] company=QRT source=internship resume repository 2025-26 / Quant / QRT similarity=0.60\nz",
+        tool_call_id="c2")
+    assert extract_sources([tool]) == {
+        "placement resume repository 2026-27 / SDE / TruckX",
+        "University Internship Booklet 2026-27",
+        "internship resume repository 2025-26 / Quant / QRT",
+    }
+    # a bare "placement" no longer counts as citing a resume source
+    assert not answer_cites("Do placement prep early.", extract_sources([tool]))
+
+
 def test_answer_cites_source_case_insensitive():
     srcs = {"placement_blog_2025"}
     assert answer_cites("FinCo process (source=placement_blog_2025)", srcs)
@@ -181,3 +198,9 @@ def test_strip_unsupported_removes_bullet_and_notes_it():
     assert "offers internships" not in out and "stipend 2L" not in out
     assert "IMC Trading" in out and "Graviton" in out
     assert "Not found in the retrieved records" in out
+
+
+def test_answer_cites_resume_repository_head():
+    srcs = {"placement resume repository 2026-27 / Analytics / American Express"}
+    assert answer_cites("Use SQL segmentation (`placement resume repository 2026-27`).", srcs)
+    assert not answer_cites("Use SQL segmentation (placement prep).", srcs)

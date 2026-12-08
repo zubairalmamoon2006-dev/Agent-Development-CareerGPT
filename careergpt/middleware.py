@@ -47,17 +47,42 @@ def _message_text(message) -> str:
 
 
 def extract_sources(messages) -> set[str]:
-    """Source labels (e.g. placement_blog_2025) present in tool results."""
+    """Source labels present in tool results. Labels can contain spaces
+    ("placement resume repository 2026-27", "University Internship Booklet 2026-27"),
+    so take everything up to the " similarity=" field store.py writes after it.
+    The old one-token pattern cut those to "placement" / "University", so resume
+    chunks showed up as "Booklets" in the UI and "placement" matched any answer."""
     sources = set()
     for m in messages or []:
         if getattr(m, "type", "") == "tool":
-            sources.update(re.findall(r"source=([\w.\-]+)", _message_text(m)))
+            for mt in _SOURCE_RE.finditer(_message_text(m)):
+                s = (mt.group(1) or mt.group(2) or "").strip()
+                if s:
+                    sources.add(s)
     return sources
+
+
+# store.search / list mode write "source=<label> similarity=<x.xx>"; fall back to
+# a single token when no similarity field follows (older or hand-made results).
+_SOURCE_RE = re.compile(r"source=([^\n]+?)(?=[ \t]+similarity=)|source=([\w.\-]+)")
+
+
+def citation_keys(sources: set[str]) -> set[str]:
+    """Strings that count as citing a source. Resume labels look like
+    "placement resume repository 2026-27 / Analytics / American Express" and the
+    model usually cites only the part before the first " / ", so accept that too."""
+    keys = set()
+    for s in sources:
+        keys.add(s)
+        head = s.split(" / ", 1)[0].strip()
+        if head:
+            keys.add(head)
+    return keys
 
 
 def answer_cites(answer: str, sources: set[str]) -> bool:
     a = (answer or "").lower()
-    return any(s.lower() in a for s in sources)
+    return any(k.lower() in a for k in citation_keys(sources))
 
 
 # --------------------------------------------------------------------------- #
@@ -234,7 +259,7 @@ def unsupported_entities(answer: str, tool_text: str, question: str = "",
 
 def _cites(text: str, sources: set[str]) -> bool:
     t = _norm(text)
-    return any(_norm(s) and _norm(s) in t for s in sources)
+    return any(_norm(k) and _norm(k) in t for k in citation_keys(sources))
 
 
 def uncited_entity_bullets(answer: str, sources: set[str], question: str = "",

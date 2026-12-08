@@ -67,15 +67,15 @@ export function ChatArea({ onQuestionAsked, selectedTopic }: ChatAreaProps) {
     const iconMap: Record<string, any> = {
       Blogs: FileText,
       Booklets: BookOpen,
-      Repository: Users,
+      Resumes: Users,
       Policies: Database,
     };
     const category = (s: string): string => {
       const low = s.toLowerCase();
       if (low.includes('placement_blog')) return 'Blogs';
-      if (low.includes('resume repository')) return 'Repository';
-      if (low.includes('polic')) return 'Policies';
-      return 'Booklets'; // Blue Book / UPSC / GRAD / University Internship booklets
+      if (low.includes('resume repository')) return 'Resumes'; // "<track> resume repository YYYY-YY / ..."
+      if (low.includes('booklet') || low.includes('blue book')) return 'Booklets';
+      return 'Policies'; // policy PDFs and notices have free-form titles
     };
     const cats = [...new Set(sources.map(category))];
 
