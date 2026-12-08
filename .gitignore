@@ -3,6 +3,7 @@
 
 # local index + logs (rebuildable / machine-local)
 chroma_db/
+chroma_db_bge/
 logs/
 
 # python

@@ -44,16 +44,17 @@ COLLECTIONS = {
     "policies": "careergpt_policies",
 }
 
-CHROMA_DIR = _resolve(os.getenv("CHROMA_DIR", "./chroma_db"))
+CHROMA_DIR = _resolve(os.getenv("CHROMA_DIR", "./chroma_db_bge"))
 # Must be the SAME model used at indexing time and query time.
-# NOTE: bge-base-en-v1.5 was built and gate-tested on 2026-12-07 but NOT adopted
-# — it lost to all-MiniLM-L6-v2 on our own labeled set (recall@5 0.83 vs 0.86;
-# see eval/bge_gate_report.md). This default must keep matching ./chroma_db:
-# a mismatch fails LOUD (768-dim query vs 384-dim index raises InvalidArgumentError),
-# but it still breaks the working agent. migrate_bge.py sets this via env before
-# importing config, so flipping the default back is only correct once the index
-# has actually been swapped.
-EMBED_MODEL = os.getenv("EMBED_MODEL", "all-MiniLM-L6-v2")
+# 2026-12-08: default switched to BAAI/bge-base-en-v1.5 (768-dim, index in
+# ./chroma_db_bge), queried WITHOUT the model-card prefix (QUERY_PREFIX_ENABLED=0).
+# On the 120-question per-collection gate (eval/collection_gate.py, hybrid on)
+# it beat all-MiniLM-L6-v2: recall@5 0.775 vs 0.725, MRR 0.672 vs 0.602; it
+# loses on policies (0.833 vs 0.933). See the decision log in eval/README.md.
+# This default must keep matching CHROMA_DIR: a mismatch fails LOUD (query dim
+# vs index dim raises InvalidArgumentError). Roll back to MiniLM with
+# EMBED_MODEL=all-MiniLM-L6-v2 and CHROMA_DIR=./chroma_db in .env.
+EMBED_MODEL = os.getenv("EMBED_MODEL", "BAAI/bge-base-en-v1.5")
 # Device the embedding model runs on: "cpu" (default) or "cuda". Queries are a
 # single vector and are fine on cpu; the bulk re-embedding migration script
 # (migrate_bge.py) sets cuda to move ~39k passages quickly.

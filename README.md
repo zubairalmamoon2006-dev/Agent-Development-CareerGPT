@@ -55,8 +55,8 @@ cd frontend; npm i; npm run dev # terminal 2 → http://localhost:5173
 | --- | --- | --- |
 | `GOOGLE_API_KEY` | — | Gemini API key (required for live runs) |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Chat model; eval uses `gemini-3.5-flash-lite` via `--model` |
-| `EMBED_MODEL` | `all-MiniLM-L6-v2` | Embedding model — **must match at index and query time** |
-| `CHROMA_DIR` | `./chroma_db` | Chroma persistence dir, anchored at repo root |
+| `EMBED_MODEL` | `BAAI/bge-base-en-v1.5` | Embedding model — **must match at index and query time** (rollback: `all-MiniLM-L6-v2` with `CHROMA_DIR=./chroma_db`) |
+| `CHROMA_DIR` | `./chroma_db_bge` | Chroma persistence dir, anchored at repo root (768-dim BGE index; `./chroma_db` is the old 384-dim MiniLM index) |
 | `TOP_K` | `5` | Chunks returned per search |
 | `HYBRID_ENABLED` | `0` | `1` = BM25 keyword channel **reorders** vector's top-k (reciprocal rank fusion) — same chunks, better order; `0` = pure vector |
 | `QUERY_PREFIX_ENABLED` | `0` | `1` = prepend the model's query instruction (BGE's "Represent this sentence…" prefix); `0` = plain query, which scored better for BGE. No effect on MiniLM |
@@ -147,7 +147,7 @@ explicitly hands timelines off. Getting this wrong was a real defect — see
    | | **Total** | **39,414** |
 
 2. **Same embedding model at index and query time** (`EMBED_MODEL`, default
-   `all-MiniLM-L6-v2`, 384-dim). If you change it, **re-index everything**.
+   `BAAI/bge-base-en-v1.5`, 768-dim, index `chroma_db_bge/`). If you change it, **re-index everything**.
 3. **Cosine space** (`hnsw:space=cosine`); easiest is to index through
    `careergpt.store.upsert_passages(key, passages)`.
 4. **Each passage:** `id` (unique), `text`, `source` (e.g. `placement_blog_2025`)
@@ -537,7 +537,8 @@ careergpt/
 ├── rebuild_resumes.py       # rebuild resumes collection
 ├── seed_dummy_data.py       # placeholder data
 ├── logs/tool_calls.jsonl    # gitignored tool audit log
-└── chroma_db/               # gitignored local index
+├── chroma_db_bge/           # gitignored local index (BGE, default)
+└── chroma_db/               # gitignored local index (MiniLM, rollback)
 ```
 
 ---
@@ -546,7 +547,7 @@ careergpt/
 
 - **`.env` is gitignored** and holds `GOOGLE_API_KEY`. Never commit it.
   `.env.example` carries placeholders only.
-- **`chroma_db/`, `logs/`, `eval/results/` are gitignored** — machine-local and
+- **`chroma_db/`, `chroma_db_bge/`, `logs/`, `eval/results/` are gitignored** — machine-local and
   rebuildable.
 - **PII:** roll numbers are scrubbed at **ingest time** and again on **every tool
   output** before the model sees them. Resumes must be anonymized before indexing.
