@@ -6,7 +6,7 @@ from langchain.tools import tool, ToolRuntime
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
-from .store import search, search_companies, search_resumes_by_company
+from .store import search, search_companies, search_resumes
 
 
 @tool
@@ -49,8 +49,10 @@ def search_resume_patterns(query: str) -> str:
     domain (data, consulting, finance, software, core), and project/POR suggestions.
     For a named company ("projects for an Amex internship"), put the company name in the
     query: results then come from that company's own resumes, one group per domain it
-    hired for (e.g. Analytics AND Software)."""
-    return search_resumes_by_company(query) or search("resumes", query)
+    hired for (e.g. Analytics AND Software).
+    Keep the student's year (e.g. 2025-26), "internship" or "placement", and domain words in
+    the query: they are applied as filters on the resumes searched."""
+    return search_resumes(query)
 
 
 @tool

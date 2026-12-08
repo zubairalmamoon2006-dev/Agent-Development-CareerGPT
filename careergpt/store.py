@@ -584,37 +584,195 @@ def companies_in_query(query: str) -> dict[str, set[str]]:
     return found
 
 
-def search_resumes_by_company(query: str, per_domain: int = 3,
-                              max_domains: int = 5) -> str | None:
-    """Resume passages for the companies the query names, best `per_domain`
-    chunks from EACH repository domain those companies hired into. None when
-    the query names no company in the repository (caller falls back to search)."""
-    found = companies_in_query(query)
-    if not found:
-        return None
-    names = sorted(set().union(*found.values()))
+# --------------------------------------------------------------------------- #
+# metadata filters for resumes. "ml projects of students who got analytics
+# internships in 2025-26" used to be a plain top-10 over all 8k chunks: 9 of 10
+# came from placement resumes or other years (trace q_20261208_182608), and the
+# answer led with an LLM/RAG item from a 2026-27 PLACEMENT resume. Every chunk
+# carries recruitment_type, recruitment_cycle, repository_domain and entry_type,
+# so what the question states is applied as a filter, relaxed only if too few
+# chunks match (and the relaxation is announced to the model).
+# --------------------------------------------------------------------------- #
+_YEAR_RE = re.compile(r"\b20(\d{2})\s*[-/–]\s*(?:20)?(\d{2})\b")
+
+# phrase -> repository_domain values. Matched on whole words, lower-cased.
+_DOMAIN_WORDS: list[tuple[str, list[str]]] = [
+    (r"analytics?|data scien\w*|data analy\w*|business analy\w*", ["Analytics"]),
+    (r"software|swe|sde|developer|software engineer\w*", ["Software"]),
+    (r"quant\w*|trading", ["Quant"]),
+    (r"consult\w*", ["Consult", "Strategy"]),
+    (r"finance|financial|banking|investment bank\w*", ["Finance"]),
+    (r"core (?:engineering|roles?|domains?|internships?|jobs?|companies|sector)|mechanical|electrical|chemical|civil|metallurg\w*", ["Core"]),
+    (r"product management|product manager|\bpm\b", ["Product Management"]),
+    (r"fmcg|supply chain", ["FMCG", "FMCG- Supply Chain"]),
+    (r"design (?:roles?|domains?|internships?|jobs?)|ui/?ux|ux|product design", ["Design"]),
+]
+_ENTRY_WORDS: list[tuple[str, list[str]]] = [
+    (r"projects?", ["project", "research", "hackathon"]),
+    (r"pors?|positions? of responsibility", ["por"]),
+    (r"skills?", ["skills"]),
+]
+
+
+def resume_filters(query: str) -> list[tuple[str, dict, str]]:
+    """(name, chroma clause, human label) for every attribute the query states,
+    MOST important first: year, then internship/placement, then domain, then
+    entry type. Ranking prefers chunks that match more of the leading filters."""
+    q = (query or "").lower()
+    out: list[tuple[str, dict, str]] = []
+    years = sorted({f"20{a}-{b}" for a, b in _YEAR_RE.findall(q)
+                    if int(b) == (int(a) + 1) % 100})
+    if years:
+        out.append(("year", {"recruitment_cycle": {"$in": years}}, ", ".join(years)))
+    intern = re.search(r"\bintern(?:ship)?s?\b", q)
+    place = re.search(r"\bplacements?\b|\bplaced\b|\bfull[- ]time\b", q)
+    if bool(intern) != bool(place):
+        t = "internship" if intern else "placement"
+        out.append(("type", {"recruitment_type": t}, t))
+    domains: list[str] = []
+    for pat, vals in _DOMAIN_WORDS:
+        if re.search(rf"\b(?:{pat})\b", q):
+            domains += [v for v in vals if v not in domains]
+    if domains:
+        out.append(("domain", {"repository_domain": {"$in": domains}}, " / ".join(domains)))
+    for pat, vals in _ENTRY_WORDS:
+        if re.search(rf"\b(?:{pat})\b", q):
+            out.append(("entry_type", {"entry_type": {"$in": vals}}, "/".join(vals)))
+            break
+    return out
+
+
+_FILTER_FIELD = {"year": "recruitment_cycle", "type": "recruitment_type",
+                 "domain": "repository_domain", "entry_type": "entry_type"}
+
+
+def _and(clauses: list[dict]) -> dict | None:
+    return None if not clauses else clauses[0] if len(clauses) == 1 else {"$and": clauses}
+
+
+def _mismatches(meta: dict, filters: list[tuple[str, dict, str]]) -> list[str]:
+    """Human-readable ways a chunk differs from what the question asked."""
+    out = []
+    for name, clause, _label in filters:
+        field = _FILTER_FIELD[name]
+        want = clause[field]
+        ok = meta.get(field) in want["$in"] if isinstance(want, dict) else meta.get(field) == want
+        if not ok:
+            if name == "year":
+                out.append(f"other year: {meta.get(field)}")
+            elif name == "type":
+                out.append(f"{meta.get(field)}, not {want}")
+            elif name == "domain":
+                out.append(f"other domain: {meta.get(field)}")
+            # a non-project entry is not worth flagging to the student
+    return out
+
+
+def _tiered_rows(query: str, base: list[dict], filters: list[tuple[str, dict, str]],
+                 k: int) -> list[tuple[dict, list[str]]]:
+    """Up to k rows, best matches first. Tier 0 matches every filter; each next
+    tier gives up the LEAST important remaining filter (entry type, then domain,
+    then internship/placement, then year). Rows are never dropped for not
+    matching: they just come after every row that matches more."""
+    seen: set[str] = set()
+    out: list[tuple[dict, list[str]]] = []
+    for n_kept in range(len(filters), -1, -1):
+        where = _and(base + [c for _, c, _ in filters[:n_kept]])
+        for r in search_rows("resumes", query, k, where):
+            if r["id"] in seen:
+                continue
+            seen.add(r["id"])
+            out.append((r, _mismatches(r["metadata"], filters)))
+            if len(out) >= k:
+                return out
+    return out
+
+
+def _fmt_tiered(rows: list[tuple[dict, list[str]]], start: int = 1) -> list[str]:
+    blocks = []
+    for i, (r, miss) in enumerate(rows, start):
+        tag = f" match=PARTIAL ({'; '.join(miss)})" if miss else ""
+        blocks.append(f"[{i}] source={r['metadata'].get('source', 'unknown')} "
+                      f"similarity={r['similarity']:.2f}{tag}\n{r['document']}")
+    return blocks
+
+
+def _filter_note(filters: list[tuple[str, dict, str]],
+                 rows: list[tuple[dict, list[str]]]) -> str:
+    asked = ", ".join(f"{n} = {lbl}" for n, _, lbl in filters if n != "entry_type")
+    if not asked:
+        return ""
+    n_exact = sum(1 for _, m in rows if not m)
+    note = (f"The student asked about: {asked}. {n_exact} of {len(rows)} passages match all "
+            f"of it and come first.")
+    if n_exact < len(rows):
+        note += (" Passages tagged match=PARTIAL differ as stated in the tag. Answer from "
+                 "the full matches first; put any PARTIAL material LAST, under its own "
+                 "label such as 'From other years:' or 'From placement resumes:', and "
+                 "never present it as matching the year, internship/placement or domain asked.")
+    return note
+
+
+def search_resumes(query: str, k: int | None = None, per_domain: int = 3,
+                   max_domains: int = 5) -> str:
+    """The resume tool's search: company mode and/or ranked metadata filters."""
     col = get_collection("resumes")
-    metas = col.get(where={"company": {"$in": names}}, include=["metadatas"])["metadatas"]
-    resumes_by_domain: dict[str, set] = {}
-    for m in metas:
-        d = m.get("repository_domain") or "Other"
-        resumes_by_domain.setdefault(d, set()).add(m.get("resume_id") or m.get("source"))
-    if not resumes_by_domain:
-        return None
-    domains = sorted(resumes_by_domain, key=lambda d: -len(resumes_by_domain[d]))[:max_domains]
-    blocks, i = [], 0
-    for d in domains:
-        where = {"$and": [{"company": {"$in": names}}, {"repository_domain": d}]}
-        for r in search_rows("resumes", query, per_domain, where):
-            i += 1
-            blocks.append(f"[{i}] source={r['metadata'].get('source', 'unknown')} "
-                          f"similarity={r['similarity']:.2f}\n{r['document']}")
-    from collections import Counter
-    firm = Counter(m.get("company") for m in metas).most_common(1)[0][0]
-    summary = "; ".join(f"{d} ({len(resumes_by_domain[d])} resume"
-                        f"{'s' if len(resumes_by_domain[d]) != 1 else ''})" for d in domains)
-    header = (f"COMPANY MODE: resumes of students placed at {firm}, grouped by the domain "
-              f"they were hired for: {summary}. Up to {per_domain} passages per domain follow. "
-              f"The firm hires in ALL of these domains: cover each one in the answer "
-              f"(e.g. a section per domain) unless the student asked about one domain only.")
-    return header + "\n\n" + "\n\n".join(blocks)
+    if col.count() == 0:
+        return "No results: the 'resumes' collection is empty (data not indexed yet)."
+    k = k or top_k_for("resumes")
+    found = companies_in_query(query)
+    names = sorted(set().union(*found.values())) if found else []
+    filters = resume_filters(query)
+
+    if names:
+        company = [{"company": {"$in": names}}]
+        metas = col.get(where=company[0], include=["metadatas"])["metadatas"]
+        by_domain: dict[str, set] = {}
+        for m in metas:
+            by_domain.setdefault(m.get("repository_domain") or "Other", set()).add(
+                m.get("resume_id") or m.get("source"))
+        asked_domains = next((c["repository_domain"]["$in"] for n, c, _ in filters
+                              if n == "domain"), None)
+        domains = sorted(by_domain, key=lambda d: (asked_domains is not None and d not in asked_domains,
+                                                   -len(by_domain[d])))[:max_domains]
+        # The domain grouping already covers the domain filter.
+        sub = [f for f in filters if f[0] != "domain"]
+        rows: list[tuple[dict, list[str]]] = []
+        for d in domains:
+            for r, miss in _tiered_rows(query, company + [{"repository_domain": d}], sub, per_domain):
+                if asked_domains is not None and d not in asked_domains:
+                    miss = miss + [f"other domain: {d}"]
+                rows.append((r, miss))
+        # full matches first, then by how many ways they differ
+        rows.sort(key=lambda rm: len(rm[1]))
+        from collections import Counter
+        firm = Counter(m.get("company") for m in metas).most_common(1)[0][0]
+        summary = "; ".join(f"{d} ({len(by_domain[d])} resume{'s' if len(by_domain[d]) != 1 else ''})"
+                            for d in domains)
+        full = [d for d in domains if any(not m and (r["metadata"].get("repository_domain") or "Other") == d
+                                          for r, m in rows)]
+        partial = [d for d in domains if d not in full]
+        header = (f"COMPANY MODE: resumes of students placed at {firm}, by the domain they "
+                  f"were hired for: {summary}. Up to {per_domain} passages per domain follow. "
+                  f"Cover each domain in the answer (a section per domain) unless the student "
+                  f"asked about one domain only.")
+        if filters and partial:
+            header += (f" Domains with passages matching what was asked: {', '.join(full) or 'none'}. "
+                       f"Domains with only PARTIAL matches: {', '.join(partial)}; put them last, "
+                       f"labelled with how they differ (e.g. 'From placement resumes:').")
+        note = _filter_note(filters, rows)
+        return "\n".join(x for x in (header, note) if x) + "\n\n" + "\n\n".join(_fmt_tiered(rows))
+
+    if not filters:
+        return search("resumes", query, k)
+    rows = _tiered_rows(query, [], filters, k)
+    if not rows:
+        return f"No relevant passages found in 'resumes'."
+    note = _filter_note(filters, rows)
+    return (note + "\n\n" if note else "") + "\n\n".join(_fmt_tiered(rows))
+
+
+def search_resumes_by_company(query: str, per_domain: int = 3, max_domains: int = 5) -> str | None:
+    """Earlier API: company mode only, None when the query names no company."""
+    return search_resumes(query, per_domain=per_domain, max_domains=max_domains) \
+        if companies_in_query(query) else None
