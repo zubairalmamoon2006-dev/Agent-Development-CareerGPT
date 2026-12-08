@@ -1,0 +1,24 @@
+{"id": "boo_x07", "category": "booklets_extra", "query": "Who is eligible for the ETH Zurich summer research fellowship?", "gold": [{"collection": "booklets", "match": {"program_name": "ETH Zurich", "section": "^eligibility$"}}]}
+{"id": "boo_x08", "category": "booklets_extra", "query": "When do applications open for the OIST research internship?", "gold": [{"collection": "booklets", "match": {"program_name": "OIST", "section": "^application_timing$"}}]}
+{"id": "boo_x09", "category": "booklets_extra", "query": "What funding does the Charpak scholarship give?", "gold": [{"collection": "booklets", "match": {"program_name": "Charpak", "section": "^aid_and_benefits$"}}]}
+{"id": "boo_x10", "category": "booklets_extra", "query": "Which research internships are available in Japan?", "gold": [{"collection": "booklets", "match": {"country": "^Japan$", "record_type": "^program$"}}]}
+{"id": "boo_x11", "category": "booklets_extra", "query": "Which university internships can I do in Germany?", "gold": [{"collection": "booklets", "match": {"country": "^Germany$"}}]}
+{"id": "boo_x12", "category": "booklets_extra", "query": "What documents do I need for the Cornell IRIP application?", "gold": [{"collection": "booklets", "match": {"program_name": "Cornell", "section": "^required_documents$"}}]}
+{"id": "boo_x13", "category": "booklets_extra", "query": "How do I apply to the Stanford summer research program?", "gold": [{"collection": "booklets", "match": {"program_name": "Stanford", "section": "^application_process$"}}]}
+{"id": "boo_x14", "category": "booklets_extra", "query": "Which university research internships have applications due in January?", "gold": [{"collection": "booklets", "match": {"application_month": "^January$"}}]}
+{"id": "boo_x15", "category": "booklets_extra", "query": "What was the BCG interview process like for IIT Bombay students?", "gold": [{"collection": "booklets", "match": {"company": "Boston Consulting Group"}}]}
+{"id": "boo_x16", "category": "booklets_extra", "query": "How did students prepare for McKinsey interviews?", "gold": [{"collection": "booklets", "match": {"company": "McKinsey"}}]}
+{"id": "boo_x17", "category": "booklets_extra", "query": "What were the written tests like for Morgan Stanley?", "gold": [{"collection": "booklets", "match": {"company": "Morgan Stanley"}}]}
+{"id": "boo_x18", "category": "booklets_extra", "query": "How did students get into Goldman Sachs from campus?", "gold": [{"collection": "booklets", "match": {"company": "Goldman Sachs"}}]}
+{"id": "boo_x19", "category": "booklets_extra", "query": "What was the ICICI Bank selection process like?", "gold": [{"collection": "booklets", "match": {"company": "ICICI Bank"}}]}
+{"id": "boo_x20", "category": "booklets_extra", "query": "How did alumni get into PhD programs in astrophysics?", "gold": [{"collection": "booklets", "match": {"program": "Astrophysics"}}]}
+{"id": "boo_x21", "category": "booklets_extra", "query": "Advice from alumni who did an MS in Machine Learning abroad", "gold": [{"collection": "booklets", "match": {"program": "MS in Machine Learning"}}]}
+{"id": "boo_x22", "category": "booklets_extra", "query": "How should I write my SOP and get LORs for grad school?", "gold": [{"collection": "booklets", "match": {"theme": "Research Proposals, LORs"}}]}
+{"id": "boo_x23", "category": "booklets_extra", "query": "How did IIT Bombay students get admitted to Stanford for grad school?", "gold": [{"collection": "booklets", "match": {"university": "Stanford"}}]}
+{"id": "boo_x24", "category": "booklets_extra", "query": "What is a deferred MBA and how do I apply?", "gold": [{"collection": "booklets", "match": {"program": "Deferred MBA"}}]}
+{"id": "boo_x25", "category": "booklets_extra", "query": "How should I choose my UPSC optional subject?", "gold": [{"collection": "booklets", "match": {"text": "optional subject"}}]}
+{"id": "boo_x26", "category": "booklets_extra", "query": "How do I prepare for the UPSC interview and DAF?", "gold": [{"collection": "booklets", "match": {"topic": "Understanding the DAF|Mock Interviews"}}]}
+{"id": "boo_x27", "category": "booklets_extra", "query": "Which newspapers should I read for UPSC?", "gold": [{"collection": "booklets", "match": {"topic": "Role of Newspapers"}}]}
+{"id": "boo_x28", "category": "booklets_extra", "query": "What do IIT Bombay alumni in the IAS say about the civil services?", "gold": [{"collection": "booklets", "match": {"service": "^IAS$"}}]}
+{"id": "boo_x29", "category": "booklets_extra", "query": "What was the Rakuten interview experience like?", "gold": [{"collection": "booklets", "match": {"company": "Rakuten"}}]}
+{"id": "boo_x30", "category": "booklets_extra", "query": "What did Bain interviews look like for IIT Bombay students?", "gold": [{"collection": "booklets", "match": {"company": "Bain"}}]}

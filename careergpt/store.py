@@ -22,7 +22,7 @@ import numpy as np
 from chromadb.utils import embedding_functions
 
 from .config import (CHROMA_DIR, COLLECTIONS, EMBED_DEVICE, EMBED_MODEL,
-                     EXPAND_ENABLED, HYBRID_ENABLED, TOP_K)
+                     EXPAND_ENABLED, HYBRID_ENABLED, QUERY_PREFIX_ENABLED, TOP_K)
 
 
 @lru_cache(maxsize=1)
@@ -67,7 +67,9 @@ def _query_instruction(model_name: str) -> str:
 # store.get_collection() always hands chroma THIS object, which is what makes
 # embed_query() reachable.
 class _EmbeddingFunction(embedding_functions.SentenceTransformerEmbeddingFunction):
-    """SentenceTransformer EF that applies the model's query instruction.
+    """SentenceTransformer EF that can apply the model's query instruction.
+
+    The instruction is only applied when QUERY_PREFIX_ENABLED=1 (default 0).
 
     Documents go through ``__call__`` (no instruction); queries arriving as
     ``query_texts`` go through ``embed_query`` (instruction prefixed). Because
@@ -81,8 +83,12 @@ class _EmbeddingFunction(embedding_functions.SentenceTransformerEmbeddingFunctio
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.query_instruction = _query_instruction(self.model_name)
-        if self.query_instruction:
+        instruction = _query_instruction(self.model_name)
+        # The prefix is opt-in (config.QUERY_PREFIX_ENABLED, default off): BGE
+        # scored better without it on the retrieval gate. Normalisation below
+        # still follows the model, not the flag.
+        self.query_instruction = instruction if QUERY_PREFIX_ENABLED else ""
+        if instruction:
             # BGE's model card recommends unit-length vectors. Under chroma's
             # cosine space this cannot change ranking (cosine is scale
             # invariant), but it keeps the vectors valid if hnsw:space is ever

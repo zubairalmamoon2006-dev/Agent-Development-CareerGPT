@@ -80,6 +80,13 @@ HYBRID_ENABLED = os.getenv("HYBRID_ENABLED", "0").strip().lower() in ("1", "true
 # actually fires (~0.1 s). "0" = single-channel, the original behaviour; set it
 # in .env or the environment to revert with no code change.
 EXPAND_ENABLED = os.getenv("EXPAND_ENABLED", "1").strip().lower() in ("1", "true", "yes")
+# Query instruction ("prefix") for models whose card recommends one, e.g. BGE's
+# "Represent this sentence for searching relevant passages: ". Default "0" = no
+# prefix: on the free gate (eval/collection_gate.py, 2026-12-08, 30 questions per
+# collection, hybrid on) BGE without the prefix beat BGE with it, and
+# eval/bge_gate_report.md found the same. Models with no instruction (MiniLM)
+# are unaffected either way. "1" restores the model-card prefix.
+QUERY_PREFIX_ENABLED = os.getenv("QUERY_PREFIX_ENABLED", "0").strip().lower() in ("1", "true", "yes")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 TOOL_LOG_PATH = _resolve(os.getenv("TOOL_LOG_PATH", "./logs/tool_calls.jsonl"))
 # Hard cap on resume text injected into the prompt (context + cost guard).

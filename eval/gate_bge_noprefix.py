@@ -1,5 +1,9 @@
 """Run the free retrieval gate against the BGE index WITHOUT the query instruction.
 
+NOTE (2026-12-08): store.py no longer adds the prefix unless
+QUERY_PREFIX_ENABLED=1, so plain `run_eval.py --retrieval-only` with the BGE
+store now measures this same no-prefix config. Kept for reproducibility.
+
 Why this exists: `eval/run_eval.py --retrieval-only` goes through
 `store.search_rows`, which applies BGE's model-card query instruction by
 default. That measures the *prefixed* config (recall@5 0.757). The no-prefix

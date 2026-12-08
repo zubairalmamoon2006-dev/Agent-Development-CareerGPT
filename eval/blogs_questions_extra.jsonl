@@ -1,0 +1,21 @@
+{"id": "blo_x10", "category": "blogs_extra", "query": "What roles does Qualcomm hire for on campus?", "gold": [{"collection": "blogs", "match": {"company": "Qualcomm"}}]}
+{"id": "blo_x11", "category": "blogs_extra", "query": "Does Airbus come to IIT Bombay for internships?", "gold": [{"collection": "blogs", "match": {"company": "Airbus"}}]}
+{"id": "blo_x12", "category": "blogs_extra", "query": "What profiles does IMC Trading offer?", "gold": [{"collection": "blogs", "match": {"company": "IMC"}}]}
+{"id": "blo_x13", "category": "blogs_extra", "query": "What roles does Texas Instruments recruit for?", "gold": [{"collection": "blogs", "match": {"company": "Texas Instruments"}}]}
+{"id": "blo_x14", "category": "blogs_extra", "query": "Does Flipkart hire from campus?", "gold": [{"collection": "blogs", "match": {"company": "Flipkart"}}]}
+{"id": "blo_x15", "category": "blogs_extra", "query": "What roles does NVIDIA offer at IIT Bombay?", "gold": [{"collection": "blogs", "match": {"company": "NVIDIA"}}]}
+{"id": "blo_x16", "category": "blogs_extra", "query": "Does Sony Japan take interns from IIT Bombay?", "gold": [{"collection": "blogs", "match": {"company": "Sony"}}]}
+{"id": "blo_x17", "category": "blogs_extra", "query": "What jobs does Hero MotoCorp offer on campus?", "gold": [{"collection": "blogs", "match": {"company": "Hero MotoCorp"}}]}
+{"id": "blo_x18", "category": "blogs_extra", "query": "What roles does Jaguar Land Rover hire for?", "gold": [{"collection": "blogs", "match": {"company": "Jaguar Land Rover"}}]}
+{"id": "blo_x19", "category": "blogs_extra", "query": "What is the Micron shortlist and selection process?", "gold": [{"collection": "blogs", "match": {"company": "Micron"}}]}
+{"id": "blo_x20", "category": "blogs_extra", "query": "What roles does EY offer in placements?", "gold": [{"collection": "blogs", "match": {"company": "Ernst & Young|^EY"}}]}
+{"id": "blo_x21", "category": "blogs_extra", "query": "Does Wells Fargo recruit from IIT Bombay?", "gold": [{"collection": "blogs", "match": {"company": "Wells Fargo"}}]}
+{"id": "blo_x22", "category": "blogs_extra", "query": "What roles does ExxonMobil offer?", "gold": [{"collection": "blogs", "match": {"company": "Exxon"}}]}
+{"id": "blo_x23", "category": "blogs_extra", "query": "What are the Quadeye job profiles?", "gold": [{"collection": "blogs", "match": {"company": "Quadeye"}}]}
+{"id": "blo_x24", "category": "blogs_extra", "query": "Does Graviton Research Capital hire interns?", "gold": [{"collection": "blogs", "match": {"company": "Graviton"}}]}
+{"id": "blo_x25", "category": "blogs_extra", "query": "What roles does Apple hire for on campus?", "gold": [{"collection": "blogs", "match": {"company": "^Apple"}}]}
+{"id": "blo_x26", "category": "blogs_extra", "query": "What profiles does Adobe offer at IIT Bombay?", "gold": [{"collection": "blogs", "match": {"company": "Adobe"}}]}
+{"id": "blo_x27", "category": "blogs_extra", "query": "What roles does Oracle recruit for?", "gold": [{"collection": "blogs", "match": {"company": "Oracle"}}]}
+{"id": "blo_x28", "category": "blogs_extra", "query": "Which companies offered UI/UX design internships?", "gold": [{"collection": "blogs", "match": {"domain": "^internship$", "role": "UI|UX|design"}}]}
+{"id": "blo_x29", "category": "blogs_extra", "query": "Which companies offered software engineering jobs in placements?", "gold": [{"collection": "blogs", "match": {"domain": "^placement$", "role": "software"}}]}
+{"id": "blo_x30", "category": "blogs_extra", "query": "Which companies hire for quant trader roles?", "gold": [{"collection": "blogs", "match": {"role": "quant|trader"}}]}

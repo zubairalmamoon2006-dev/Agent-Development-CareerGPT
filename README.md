@@ -59,6 +59,7 @@ cd frontend; npm i; npm run dev # terminal 2 → http://localhost:5173
 | `CHROMA_DIR` | `./chroma_db` | Chroma persistence dir, anchored at repo root |
 | `TOP_K` | `5` | Chunks returned per search |
 | `HYBRID_ENABLED` | `0` | `1` = BM25 keyword channel **reorders** vector's top-k (reciprocal rank fusion) — same chunks, better order; `0` = pure vector |
+| `QUERY_PREFIX_ENABLED` | `0` | `1` = prepend the model's query instruction (BGE's "Represent this sentence…" prefix); `0` = plain query, which scored better for BGE. No effect on MiniLM |
 | `TOOL_LOG_PATH` | `./logs/tool_calls.jsonl` | Tool-call audit log |
 | `MAX_RESUME_CHARS` | `8000` | Hard cap on resume text injected into the prompt |
 
