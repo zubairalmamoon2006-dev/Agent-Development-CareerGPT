@@ -517,3 +517,104 @@ def search_companies(key: str, query: str, where: dict | None = None,
               f"most relevant '{key}' passages (best passage per company). Check each "
               f"passage's role/post text before including that company in an answer.")
     return header + "\n\n" + "\n\n".join(blocks)
+
+
+# --------------------------------------------------------------------------- #
+# company mode for resumes: "what projects should I have for an Amex internship?"
+# A plain top-k for "American Express internship projects" is won by whichever
+# domain has the most chunks that MENTION the firm. For Amex that is Analytics
+# (its resumes describe Amex work), while the Software resume for Amex lists
+# course projects that never say "American Express", so the SWE track vanished
+# from the answer (2026-12-08, trace q_20261208_170312). The company is in the
+# metadata of every chunk, so filter on it and take the best chunks per domain.
+# --------------------------------------------------------------------------- #
+_resume_company_cache: tuple[int, dict] | None = None
+
+
+def _fold(words: list[str]) -> list[str]:
+    # same plural folding as company_key, so "express" matches key "expres"
+    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]
+
+
+# Company names that are also ordinary words in student questions ("resume
+# patterns", "strategy roles", "visa for MS"): never treated as a company mention.
+_GENERIC_COMPANY_NAMES = {"air", "jump", "strategy", "pattern", "elevation", "tower",
+                          "shell", "cam", "len", "turing", "visa", "nk", "png", "ola"}
+
+
+def _name_tokens(name: str) -> str:
+    """Folded, noise-free word sequence of a company name, e.g.
+    "American Express India Pvt. Ltd. (AEIPL)" -> "american expres"."""
+    raw = re.sub(r"[\(\[].*?[\)\]]", " ", name or "").replace(".", "").lower()
+    return " ".join(w for w in _fold(_TOKEN.findall(raw)) if w not in _COMPANY_NOISE)
+
+
+def _resume_companies() -> dict[str, set[str]]:
+    """name word sequence -> raw `company` values in the resumes collection (cached)."""
+    global _resume_company_cache
+    col = get_collection("resumes")
+    n = col.count()
+    if _resume_company_cache and _resume_company_cache[0] == n:
+        return _resume_company_cache[1]
+    out: dict[str, set[str]] = {}
+    for m in (col.get(include=["metadatas"])["metadatas"] if n else []):
+        name = (m or {}).get("company")
+        toks = _name_tokens(name) if name else ""
+        if toks and len(toks) >= 3 and toks not in _GENERIC_COMPANY_NAMES:
+            out.setdefault(toks, set()).add(name)
+    _resume_company_cache = (n, out)
+    return out
+
+
+def companies_in_query(query: str) -> dict[str, set[str]]:
+    """Resume-repository companies the query names (abbreviations expanded): every
+    non-noise word of the company name must appear, in order, as whole words.
+    Longest names first, so "icici bank" wins over a bare "icici"."""
+    q = query
+    for ab, (full, _keys) in _ALIASES.items():
+        q = re.sub(r"\b" + re.escape(ab) + r"\b", full, q, flags=re.IGNORECASE)
+    toks = " " + " ".join(_fold(_TOKEN.findall(q.replace(".", "").lower()))) + " "
+    found: dict[str, set[str]] = {}
+    for key, names in sorted(_resume_companies().items(), key=lambda kv: -len(kv[0])):
+        if f" {key} " not in toks:
+            continue
+        if any(f" {key} " in f" {other} " for other in found):
+            continue  # "icici" inside an already matched "icici bank"
+        found[key] = names
+    return found
+
+
+def search_resumes_by_company(query: str, per_domain: int = 3,
+                              max_domains: int = 5) -> str | None:
+    """Resume passages for the companies the query names, best `per_domain`
+    chunks from EACH repository domain those companies hired into. None when
+    the query names no company in the repository (caller falls back to search)."""
+    found = companies_in_query(query)
+    if not found:
+        return None
+    names = sorted(set().union(*found.values()))
+    col = get_collection("resumes")
+    metas = col.get(where={"company": {"$in": names}}, include=["metadatas"])["metadatas"]
+    resumes_by_domain: dict[str, set] = {}
+    for m in metas:
+        d = m.get("repository_domain") or "Other"
+        resumes_by_domain.setdefault(d, set()).add(m.get("resume_id") or m.get("source"))
+    if not resumes_by_domain:
+        return None
+    domains = sorted(resumes_by_domain, key=lambda d: -len(resumes_by_domain[d]))[:max_domains]
+    blocks, i = [], 0
+    for d in domains:
+        where = {"$and": [{"company": {"$in": names}}, {"repository_domain": d}]}
+        for r in search_rows("resumes", query, per_domain, where):
+            i += 1
+            blocks.append(f"[{i}] source={r['metadata'].get('source', 'unknown')} "
+                          f"similarity={r['similarity']:.2f}\n{r['document']}")
+    from collections import Counter
+    firm = Counter(m.get("company") for m in metas).most_common(1)[0][0]
+    summary = "; ".join(f"{d} ({len(resumes_by_domain[d])} resume"
+                        f"{'s' if len(resumes_by_domain[d]) != 1 else ''})" for d in domains)
+    header = (f"COMPANY MODE: resumes of students placed at {firm}, grouped by the domain "
+              f"they were hired for: {summary}. Up to {per_domain} passages per domain follow. "
+              f"The firm hires in ALL of these domains: cover each one in the answer "
+              f"(e.g. a section per domain) unless the student asked about one domain only.")
+    return header + "\n\n" + "\n\n".join(blocks)

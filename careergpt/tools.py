@@ -6,7 +6,7 @@ from langchain.tools import tool, ToolRuntime
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
-from .store import search, search_companies
+from .store import search, search_companies, search_resumes_by_company
 
 
 @tool
@@ -46,8 +46,11 @@ def search_career_booklets(query: str) -> str:
 def search_resume_patterns(query: str) -> str:
     """Search the anonymized resume repository for patterns by domain.
     Use for: what projects, skills and positions of responsibility (PORs) are common for a
-    domain (data, consulting, finance, software, core), and project/POR suggestions."""
-    return search("resumes", query)
+    domain (data, consulting, finance, software, core), and project/POR suggestions.
+    For a named company ("projects for an Amex internship"), put the company name in the
+    query: results then come from that company's own resumes, one group per domain it
+    hired for (e.g. Analytics AND Software)."""
+    return search_resumes_by_company(query) or search("resumes", query)
 
 
 @tool
