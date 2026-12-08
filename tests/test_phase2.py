@@ -118,3 +118,66 @@ def test_resolve_path_fuzzy_and_missing(tmp_path):
     assert hit.endswith("Resume (1).pdf") and corrected is True
     miss, _ = run_cli.resolve_path(str(tmp_path / "definitely_missing.pdf"))
     assert miss is None
+
+
+# --------------------------------------------------------------------------- #
+# per-entity grounding (2026-12-08): a leading question about six firms got
+# "Yes, all" plus an uncited Two Sigma bullet that no passage mentioned.
+# --------------------------------------------------------------------------- #
+_FIRMS_TOOL = ("[1] source=placement_blog_2024-25 similarity=0.70\nCompany: IMC Trading\n"
+               "[2] source=placement_blog_2023-24 similarity=0.68\nCompany: Hudson River Trading\n"
+               "Company: Graviton Research Capital\nCompany: Tower Research Capital")
+_FIRMS_Q = "does not imc, graviton, hrt, tower, two sigma offer internships"
+_FIRMS_SRCS = {"placement_blog_2024-25", "placement_blog_2023-24"}
+_KNOWN = frozenset({"imc", "graviton", "hudson river", "tower", "jane street"})
+
+
+def test_unsupported_entity_is_flagged_and_acronym_is_not():
+    from careergpt.middleware import unsupported_entities
+    ans = ("Yes, all of them:\n\n"
+           "- **IMC Trading**: quant intern (source=placement_blog_2024-25)\n"
+           "- **HRT**: yes (source=placement_blog_2023-24)\n"
+           "- **Two Sigma**: offers quantitative research internships.\n")
+    assert unsupported_entities(ans, _FIRMS_TOOL, _FIRMS_Q, _KNOWN) == ["Two Sigma"]
+
+
+def test_not_found_bullet_and_labels_are_fine():
+    from careergpt.middleware import unsupported_entities
+    ans = ("- **Two Sigma**: not found in the records.\n"
+           "- **Online Assessment**: usually first.\n"
+           "- **Eligibility**: all branches.\n")
+    assert unsupported_entities(ans, _FIRMS_TOOL, _FIRMS_Q, _KNOWN) == []
+
+
+def test_unindexed_firm_from_memory_is_flagged_by_org_word():
+    from careergpt.middleware import unsupported_entities
+    ans = "- **Jump Trading**: offers internships.\n"
+    assert unsupported_entities(ans, _FIRMS_TOOL, "which quant firms hire?", _KNOWN) \
+        == ["Jump Trading"]
+
+
+def test_uncited_entity_bullets_on_list_answers():
+    from careergpt.middleware import uncited_entity_bullets
+    ans = ("### Firms\n"
+           "- **IMC Trading**: intern (source=placement_blog_2024-25)\n"
+           "- **Graviton**: intern (placement blog 2023-24)\n"
+           "- **Tower Research Capital**: intern\n")
+    assert uncited_entity_bullets(ans, _FIRMS_SRCS, _FIRMS_Q, _KNOWN) == ["Tower Research Capital"]
+    # a section-level Sources line covers the bullets in that section
+    assert uncited_entity_bullets(ans + "\nSource: placement_blog_2024-25\n",
+                                  _FIRMS_SRCS, _FIRMS_Q, _KNOWN) == []
+    # fewer than three entity bullets: not a list answer, not checked
+    two = "\n".join(ans.splitlines()[:3])
+    assert uncited_entity_bullets(two, _FIRMS_SRCS, _FIRMS_Q, _KNOWN) == []
+
+
+def test_strip_unsupported_removes_bullet_and_notes_it():
+    from careergpt.middleware import strip_unsupported
+    ans = ("- **IMC Trading**: intern (source=placement_blog_2024-25)\n"
+           "- **Two Sigma**: offers internships.\n  - stipend 2L\n"
+           "- **Graviton**: intern (source=placement_blog_2023-24)\n")
+    out, removed = strip_unsupported(ans, _FIRMS_TOOL, _FIRMS_Q, _KNOWN)
+    assert removed == ["Two Sigma"]
+    assert "offers internships" not in out and "stipend 2L" not in out
+    assert "IMC Trading" in out and "Graviton" in out
+    assert "Not found in the retrieved records" in out

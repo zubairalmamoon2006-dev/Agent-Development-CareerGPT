@@ -1,18 +1,33 @@
 """Five tools. The docstrings ARE the routing logic: the agent picks tools from them,
 so edit them carefully (there is no classifier)."""
+from typing import Literal
+
 from langchain.tools import tool, ToolRuntime
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
-from .store import search
+from .store import search, search_companies
 
 
 @tool
-def search_placement_blogs(query: str) -> str:
+def search_placement_blogs(query: str, list_all: bool = False,
+                           domain: Literal["any", "internship", "placement"] = "any") -> str:
     """Search placement and internship blogs and portal records (current and previous years).
     Use for: which companies visit campus, roles offered, job descriptions, domains a company
     hires for, recruitment timelines (when shortlisting starts, order of tests/interviews),
-    stipend or compensation. Query should be a short natural-language search."""
+    stipend or compensation. Query should be a short natural-language search.
+
+    list_all: set True for list or enumeration questions that ask for MANY companies, such as
+    "which firms offer quant internships?", "list all companies hiring for data science",
+    "what consulting firms come to campus?". It searches a much wider pool and returns one
+    passage per distinct company (up to 25 companies) instead of the top 10 passages.
+    Leave False for questions about one named company or one specific fact.
+
+    domain: only used with list_all. "internship" for summer internships (IAF posts),
+    "placement" for full-time placements (JAF posts), "any" when the student did not say."""
+    if list_all:
+        where = {"domain": domain} if domain in ("internship", "placement") else None
+        return search_companies("blogs", query, where=where)
     return search("blogs", query)
 
 

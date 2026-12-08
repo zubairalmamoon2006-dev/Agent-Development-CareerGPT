@@ -21,6 +21,27 @@ def test_search_after_seed():
     assert "source=" in out and "similarity=" in out
 
 
+def test_list_mode_returns_one_passage_per_company():
+    """search_placement_blogs(list_all=True): many chunks of one firm collapse
+    to one block, so other firms are not crowded out."""
+    from careergpt.store import company_key, upsert_passages
+    rows = [{"id": f"lm{i}", "text": f"Company: {c}\nRole: Quant Trading Intern {i}",
+             "source": "placement_blog_2024-25", "company": c, "domain": "internship"}
+            for i, c in enumerate(["Optiver"] * 6 + ["Jane Street", "IMC Trading",
+                                                       "Graviton Research Capital LLP",
+                                                       "Graviton"])]
+    upsert_passages("blogs", rows)
+    out = search_placement_blogs.invoke({"query": "quant trading intern", "list_all": True,
+                                         "domain": "internship"})
+    assert out.startswith("LIST MODE")
+    assert out.count("company=Optiver ") == 1
+    for c in ("Jane Street", "IMC Trading"):
+        assert f"company={c} " in out
+    assert out.count("company=Graviton") == 1
+    assert "source=placement_blog_2024-25" in out
+    assert company_key("D.E. Shaw") == company_key("DE Shaw India Pvt. Ltd.") == "de shaw"
+
+
 def test_five_tools_registered():
     assert len(ALL_TOOLS) == 5
 

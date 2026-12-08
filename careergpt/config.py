@@ -62,11 +62,24 @@ EMBED_DEVICE = os.getenv("EMBED_DEVICE", "cpu")
 TOP_K = int(os.getenv("TOP_K", "5"))
 # Per-collection override of TOP_K: TOP_K_<COLLECTION> (e.g. TOP_K_RESUMES=10).
 # Resumes default to 10 (2026-12-08): resume patterns are spread across many
-# short entries, so the agent sees twice as many; the other collections use TOP_K.
+# short entries, so the agent sees twice as many. Blogs also default to 10
+# (2026-12-08): ~28.5k chunks spread over ~2.7k companies, and top-5 named only
+# 3 firms for "which quant firms offer internships?". The other collections use TOP_K.
+_TOP_K_DEFAULTS = {"resumes": 10, "blogs": 10}
 TOP_K_BY_COLLECTION = {
-    key: int(os.getenv(f"TOP_K_{key.upper()}", "10" if key == "resumes" else str(TOP_K)))
+    key: int(os.getenv(f"TOP_K_{key.upper()}", str(_TOP_K_DEFAULTS.get(key, TOP_K))))
     for key in COLLECTIONS
 }
+# List mode of search_placement_blogs ("which firms ...", "list all ..."): pull a
+# wide pool of blog chunks, then keep the best chunk per company so one firm with
+# many posts cannot crowd the others out. On "quantitative trading firms offering
+# internships" a 100-chunk pool holds 28 distinct companies (Jane Street, IMC,
+# HRT, Tower, Graviton, Citadel, ...) where top-5 held 3.
+LIST_POOL_K = int(os.getenv("LIST_POOL_K", "100"))
+LIST_MAX_COMPANIES = int(os.getenv("LIST_MAX_COMPANIES", "25"))
+# Characters of each company's chunk shown in list mode (the header lines with
+# company, post type, role, year and stipend come first in every blog chunk).
+LIST_SNIPPET_CHARS = int(os.getenv("LIST_SNIPPET_CHARS", "450"))
 
 
 def top_k_for(key: str) -> int:

@@ -22,7 +22,8 @@ import numpy as np
 from chromadb.utils import embedding_functions
 
 from .config import (CHROMA_DIR, COLLECTIONS, EMBED_DEVICE, EMBED_MODEL,
-                     EXPAND_ENABLED, HYBRID_ENABLED, QUERY_PREFIX_ENABLED,
+                     EXPAND_ENABLED, HYBRID_ENABLED, LIST_MAX_COMPANIES,
+                     LIST_POOL_K, LIST_SNIPPET_CHARS, QUERY_PREFIX_ENABLED,
                      top_k_for)
 
 
@@ -406,3 +407,101 @@ def search(key: str, query: str, k: int | None = None, where: dict | None = None
         f"similarity={r['similarity']:.2f}\n{r['document']}"
         for i, r in enumerate(rows, 1)
     )
+
+
+# --------------------------------------------------------------------------- #
+# list mode: "which firms ...", "list all companies that ...". A normal top-k
+# returns the k most similar CHUNKS, and one firm with many posts (shortlists,
+# test updates, JAF reminders) fills most of them, so a broad question named 3
+# firms out of the ~28 the index holds for it. List mode searches a wide pool
+# through the same search_rows() path, then keeps the best chunk per company.
+# --------------------------------------------------------------------------- #
+
+# Words that do not tell two firms apart: legal suffixes, geography and generic
+# finance nouns ("Graviton Research Capital LLP" and "Graviton" are one firm).
+_COMPANY_NOISE = {
+    "private", "pvt", "limited", "ltd", "llp", "llc", "inc", "the", "india",
+    "indian", "co", "corp", "corporation", "company", "group", "capital",
+    "research", "securities", "trading", "technologies", "technology",
+    "services", "solutions", "global", "and", "hong", "kong", "singapore",
+    "london", "uk", "usa", "us",
+}
+
+
+def company_key(name: str) -> str:
+    """Normalised company name for de-duplication ("D.E. Shaw" == "DE Shaw").
+
+    Parentheticals are dropped, dots removed (so "D.E." becomes "de"), noise
+    words (and geography such as "Hong Kong") removed, plurals folded, and the
+    first two remaining words kept. If every word is
+    noise (e.g. "Indian Oil" keeps "oil"; "Capital Group" keeps nothing) the
+    plain lower-cased name is used, so no company collapses into an empty key.
+    """
+    raw = re.sub(r"[\(\[].*?[\)\]]", " ", name or "").replace(".", "").lower()
+    words = _TOKEN.findall(raw)
+    # Plural folding: "Dynamic Technologies Labs" == "Dynamic Technology Lab".
+    kept = [w[:-1] if len(w) > 3 and w.endswith("s") else w
+            for w in words if w not in _COMPANY_NOISE]
+    return " ".join(kept[:2]) or " ".join(words) or (name or "").strip().lower()
+
+
+_known_companies_cache: dict[str, tuple[int, frozenset]] = {}
+
+
+def known_company_keys(key: str = "blogs") -> frozenset:
+    """company_key() of every company in a collection's metadata (cached,
+    rebuilt when the row count changes). Lets the grounding check tell a firm
+    name ("Citadel") from a label ("Eligibility") in an answer."""
+    try:
+        col = get_collection(key)
+        n = col.count()
+    except Exception:
+        return frozenset()
+    hit = _known_companies_cache.get(key)
+    if hit is not None and hit[0] == n:
+        return hit[1]
+    names = {(m or {}).get("company") for m in col.get(include=["metadatas"])["metadatas"]} if n else set()
+    keys = frozenset(company_key(c) for c in names if c)
+    _known_companies_cache[key] = (n, keys)
+    return keys
+
+
+def search_companies(key: str, query: str, where: dict | None = None,
+                     pool_k: int | None = None,
+                     max_companies: int | None = None) -> str:
+    """List-mode search formatted for the LLM: one chunk per distinct company.
+
+    Pulls `pool_k` rows (config.LIST_POOL_K, default 100) through search_rows()
+    -- the same vector + hybrid + expansion path as a normal search -- and keeps
+    the highest-ranked chunk for each company until `max_companies`
+    (config.LIST_MAX_COMPANIES, default 25). Each chunk is trimmed to
+    LIST_SNIPPET_CHARS; blog chunks start with their Company / Post Type / Role /
+    Year / Stipend header, so the trimmed text keeps the facts a list needs.
+    """
+    pool_k = pool_k or LIST_POOL_K
+    max_companies = max_companies or LIST_MAX_COMPANIES
+    if get_collection(key).count() == 0:
+        return f"No results: the '{key}' collection is empty (data not indexed yet)."
+    rows = search_rows(key, query, pool_k, where)
+    picked: dict[str, dict] = {}
+    for r in rows:
+        name = r["metadata"].get("company") or "Unknown"
+        ck = company_key(name)
+        if ck not in picked:
+            picked[ck] = r
+            if len(picked) >= max_companies:
+                break
+    if not picked:
+        return f"No relevant passages found in '{key}'."
+    blocks = []
+    for i, r in enumerate(picked.values(), 1):
+        doc = r["document"]
+        if len(doc) > LIST_SNIPPET_CHARS:
+            doc = doc[:LIST_SNIPPET_CHARS].rstrip() + " ..."
+        blocks.append(f"[{i}] company={r['metadata'].get('company', 'Unknown')} "
+                      f"source={r['metadata'].get('source', 'unknown')} "
+                      f"similarity={r['similarity']:.2f}\n{doc}")
+    header = (f"LIST MODE: {len(picked)} distinct companies from the {len(rows)} "
+              f"most relevant '{key}' passages (best passage per company). Check each "
+              f"passage's role/post text before including that company in an answer.")
+    return header + "\n\n" + "\n\n".join(blocks)

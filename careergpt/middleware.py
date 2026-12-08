@@ -60,6 +60,219 @@ def answer_cites(answer: str, sources: set[str]) -> bool:
     return any(s.lower() in a for s in sources)
 
 
+# --------------------------------------------------------------------------- #
+# per-entity grounding: answers list companies as bullets with a **bold** lead
+# ("- **Two Sigma**: offers quant internships"). answer_cites() only asks
+# whether ANY source is cited, so one cited bullet let a fabricated one through
+# (2026-12-08: a leading question got "Yes, all" and an uncited Two Sigma bullet;
+# no retrieved passage mentions Two Sigma). These helpers check each bullet.
+# --------------------------------------------------------------------------- #
+_BULLET_RE = re.compile(r"^(?P<indent>\s*)(?:[-*+•]|\d+[.)])\s+\*\*(?P<lead>[^*]+?)\*\*(?P<rest>.*)$")
+_HEADING_RE = re.compile(r"^\s*#{1,6}\s")
+_WORD_RE = re.compile(r"[a-z0-9]+")
+# A bullet that SAYS the item is unsupported is the correct answer, not a claim.
+_NOT_FOUND_RE = re.compile(
+    r"not found|no records?|no (?:information|data|mention|passages?|evidence|results?)|"
+    r"not (?:in|mentioned in|present in|available in) the (?:records|retrieved|passages|data)|"
+    r"(?:could|did|do) not find|couldn't find|didn't find|was not retrieved|not retrieved|"
+    r"no .{0,30}(?:found|retrieved)", re.I)
+# Bold leads made only of these words are labels ("**Key Takeaways**",
+# "**Eligibility**"), not entities, and are never checked against passages.
+_GENERIC_WORDS = set("""
+a an and the of for to in on at by with or from as is are be this that your you
+note notes tip tips summary overview key takeaway takeaways important next step steps
+eligibility eligible stipend stipends compensation salary ctc role roles profile profiles
+deadline deadlines timeline timelines date dates process selection selections round rounds
+test tests interview interviews shortlist shortlists shortlisting application applications
+apply registration resume resumes cv project projects skill skills por pors preparation
+prepare advice guidance recommendation recommendations conclusion example examples detail
+details source sources domain domains year years internship internships intern interns
+placement placements job jobs offer offers offered company companies firm firms what why
+how when where who which yes no answer short long general other others more also
+quant quantitative trading trader traders research researcher developer software data
+analyst analytics finance consulting core product management engineering online offline
+technical hr gd group discussion case study location duration cgpa criteria branch branches
+open for all not found records record status update updates
+""".split())
+
+
+def _tool_text(messages) -> str:
+    """All tool output text in the conversation (what the model was shown)."""
+    return "\n".join(_message_text(m) for m in messages or []
+                     if getattr(m, "type", "") == "tool")
+
+
+def _norm(text: str) -> str:
+    return " ".join(_WORD_RE.findall((text or "").lower()))
+
+
+def _bullet_blocks(answer: str) -> list[dict]:
+    """Bold-lead bullets with their block (sub-bullets / continuation lines)
+    and the non-bullet lines of the ### section they sit in."""
+    lines = (answer or "").splitlines()
+    out, section_start = [], 0
+    owned = [False] * len(lines)
+    i = 0
+    while i < len(lines):
+        if _HEADING_RE.match(lines[i]):
+            section_start = i
+        m = _BULLET_RE.match(lines[i])
+        if not m:
+            i += 1
+            continue
+        indent = len(m.group("indent").expandtabs(4))
+        j = i + 1
+        while j < len(lines):
+            ln = lines[j]
+            if not ln.strip() or _HEADING_RE.match(ln):
+                break
+            sub = re.match(r"^(\s*)(?:[-*+•]|\d+[.)])\s", ln)
+            if sub and len(sub.group(1).expandtabs(4)) <= indent:
+                break
+            j += 1
+        for k in range(i, j):
+            owned[k] = True
+        out.append({"lead": m.group("lead"), "start": i, "end": j,
+                    "block": "\n".join(lines[i:j]), "section_start": section_start})
+        i = j
+    for b in out:  # section text = its lines not owned by any bullet block
+        k = b["section_start"]
+        end = k + 1
+        while end < len(lines) and not _HEADING_RE.match(lines[end]):
+            end += 1
+        b["section"] = "\n".join(lines[x] for x in range(k, end) if not owned[x])
+    return out
+
+
+# Words that mark a bold lead as an organisation name even when the firm is
+# not in the index ("Jump Trading", "Millennium Partners").
+_ORG_WORDS = {"trading", "capital", "securities", "partners", "llp", "ltd", "limited",
+              "inc", "llc", "bank", "holdings", "ventures", "labs", "investments",
+              "technologies", "consultants", "associates", "fintech", "quantcap"}
+
+
+def _latest_question(messages) -> str:
+    for m in reversed(messages or []):
+        if getattr(m, "type", "") == "human":
+            return _message_text(m)
+    return ""
+
+
+def _is_entity(lead: str, question_words: set, known: frozenset) -> bool:
+    """A Title Case bold lead is checked as an entity only when it is
+    something the student named, a company the index knows, or carries an
+    organisation word. Labels such as "**Online Assessment**" are left alone."""
+    sig = _entity_tokens(lead)
+    if not sig:
+        return False
+    if all(t in question_words for t in sig):
+        return True
+    lw = set(_WORD_RE.findall(lead.lower()))
+    if lw & _ORG_WORDS:
+        return True
+    from .store import company_key
+    return company_key(re.sub(r"[\(\[].*?[\)\]]", " ", lead)) in known
+
+
+def _entity_tokens(lead: str) -> list[str]:
+    """Significant words of a bold lead, or [] when it is a label, not a name.
+
+    A lead can be a name when every alphabetic word starts upper-case
+    ("Jane Street", "IMC", "D.E. Shaw") and at least one word is not generic.
+    """
+    lead = re.sub(r"[\(\[].*?[\)\]]", " ", lead).strip().rstrip(":-–— ")
+    words = re.findall(r"[A-Za-z][A-Za-z0-9&.'\-]*", lead)
+    if not words or len(words) > 6 or any(not w[0].isupper() for w in words):
+        return []
+    toks = [t for t in _WORD_RE.findall(lead.lower()) if not t.isdigit()]
+    sig = [t for t in toks if t not in _GENERIC_WORDS and len(t) >= 2]
+    return sig
+
+
+def _acronym_supported(lead: str, tool_text: str) -> bool:
+    """"HRT" is supported when the passages spell out Hudson River Trading."""
+    ab = re.sub(r"[^A-Za-z]", "", lead)
+    if not (2 <= len(ab) <= 5 and ab.isupper()):
+        return False
+    n = len(ab)
+    for run in re.findall(r"[A-Z][\w&]*(?:[ 	]+[A-Z][\w&]*)+", tool_text):
+        initials = "".join(w[0] for w in run.split()).upper()
+        if any(initials[i:i + n] == ab for i in range(len(initials) - n + 1)):
+            return True
+    return False
+
+
+def _known_companies() -> frozenset:
+    try:
+        from .store import known_company_keys
+        return known_company_keys("blogs")
+    except Exception:  # no index available: fall back to question + org words
+        return frozenset()
+
+
+def unsupported_entities(answer: str, tool_text: str, question: str = "",
+                         known: frozenset | None = None) -> list[str]:
+    """Bold-lead entities the answer presents as facts that no retrieved
+    passage mentions. A bullet that says the item was not found is fine."""
+    tool_words = set(_WORD_RE.findall((tool_text or "").lower()))
+    q_words = set(_WORD_RE.findall((question or "").lower()))
+    known = _known_companies() if known is None else known
+    bad = []
+    for b in _bullet_blocks(answer):
+        sig = _entity_tokens(b["lead"])
+        if not sig or _NOT_FOUND_RE.search(b["block"]):
+            continue
+        if not _is_entity(b["lead"], q_words, known):
+            continue
+        if all(t in tool_words for t in sig):
+            continue
+        if _acronym_supported(b["lead"], tool_text or ""):
+            continue
+        bad.append(b["lead"].strip().rstrip(":"))
+    return bad
+
+
+def _cites(text: str, sources: set[str]) -> bool:
+    t = _norm(text)
+    return any(_norm(s) and _norm(s) in t for s in sources)
+
+
+def uncited_entity_bullets(answer: str, sources: set[str], question: str = "",
+                           known: frozenset | None = None) -> list[str]:
+    """Entity bullets with no source label in the bullet (or its sub-bullets)
+    or in its section's own lines. Only checked on list-style answers (3+
+    entity bullets): a single trailing "Sources:" line for a whole list cannot
+    say which firm came from which passage."""
+    q_words = set(_WORD_RE.findall((question or "").lower()))
+    known = _known_companies() if known is None else known
+    blocks = [b for b in _bullet_blocks(answer)
+              if _is_entity(b["lead"], q_words, known)
+              and not _NOT_FOUND_RE.search(b["block"])]
+    if len(blocks) < 3 or not sources:
+        return []
+    return [b["lead"].strip().rstrip(":") for b in blocks
+            if not _cites(b["block"], sources) and not _cites(b["section"], sources)]
+
+
+def strip_unsupported(answer: str, tool_text: str, question: str = "",
+                      known: frozenset | None = None) -> tuple[str, list[str]]:
+    """Remove bullets about entities no passage mentions; say so at the end."""
+    bad = set(unsupported_entities(answer, tool_text, question, known))
+    if not bad:
+        return answer, []
+    lines = (answer or "").splitlines()
+    drop, removed = set(), []
+    for b in _bullet_blocks(answer):
+        name = b["lead"].strip().rstrip(":")
+        if name in bad:
+            drop.update(range(b["start"], b["end"]))
+            removed.append(name)
+    kept = [ln for k, ln in enumerate(lines) if k not in drop]
+    note = ("\n\n_Removed unsupported claims about: " + ", ".join(removed) +
+            ". Not found in the retrieved records._")
+    return "\n".join(kept).rstrip() + note, removed
+
+
 def _append_log(payload: dict) -> None:
     os.makedirs(os.path.dirname(TOOL_LOG_PATH) or ".", exist_ok=True)
     with open(TOOL_LOG_PATH, "a") as f:
@@ -132,25 +345,49 @@ def log_tool_calls(request, handler):
 
 @wrap_model_call
 def grounding_check(request, handler):
-    """Citation enforcement: if retrieval happened, the final answer must cite a source.
-    One corrective regeneration; never loops. Logs 'grounding_fix' events."""
+    """Grounding enforcement on the final answer of a turn. Two checks:
+      * the answer must cite at least one retrieved source label;
+      * every **bold** entity bullet must name something a retrieved passage
+        mentions (or say it was not found), and on list-style answers each
+        entity bullet must carry its own source.
+    Any failure triggers ONE corrective regeneration per turn (never loops).
+    Entity bullets still unsupported after that are stripped, with a note
+    saying what was removed. Logs 'grounding_fix' / 'grounding_strip' events."""
     response = handler(request)
     messages = response.result if isinstance(response, ModelResponse) else [response]
     final = messages[-1] if messages else None
     if final is None or getattr(final, "tool_calls", None):
         return response  # intermediate step (tool calls pending) or empty response
 
-    sources = extract_sources(request.state.get("messages", []))
+    history = request.state.get("messages", [])
+    sources = extract_sources(history)
+    if not sources:
+        return response
+    tool_text = _tool_text(history)
+    question = _latest_question(request.messages)
     answer = _message_text(final)
-    if not sources or answer_cites(answer, sources):
+
+    problems = []
+    if not answer_cites(answer, sources):
+        problems.append("Your last answer did not cite any source label from the retrieved passages.")
+    unsupported = unsupported_entities(answer, tool_text, question)
+    if unsupported:
+        problems.append("These items are presented as facts but NO retrieved passage mentions them: "
+                        + ", ".join(unsupported) + ". For each one, either search for it by name or "
+                        "state that it was not found in the records. Do not confirm it from memory.")
+    uncited = uncited_entity_bullets(answer, sources, question)
+    if uncited:
+        problems.append("These list items have no source next to them: " + ", ".join(uncited)
+                        + ". Cite the source label for each item.")
+    if not problems:
         return response
 
-    nudge_text = ("Your last answer did not cite any source label from the retrieved passages.")
+    nudge_head = "Grounding check failed."
     turn = _turn_key(request.messages)
-    if turn and _nudged_turns.get(turn, 0) >= 1:
-        return response  # already nudged once this turn — never loop
-    if any(nudge_text in _message_text(m) for m in (request.messages or [])):
-        return response  # nudge visible in history (defensive, same guarantee)
+    already = (turn and _nudged_turns.get(turn, 0) >= 1) or any(
+        nudge_head in _message_text(m) for m in (request.messages or []))
+    if already:
+        return _strip_response(response, final, tool_text, question)  # never loop: strip
 
     if turn:
         _nudged_turns[turn] = _nudged_turns.get(turn, 0) + 1
@@ -159,8 +396,27 @@ def grounding_check(request, handler):
                 _nudged_turns.pop(old, None)
 
     nudge = HumanMessage(content=(
-        nudge_text + " Rewrite it, citing the source (e.g. source=placement_blog_2025) "
-        "for each factual claim, and do not add any new facts."))
+        nudge_head + " " + " ".join(problems) + " Rewrite the answer, citing the source "
+        "(e.g. source=placement_blog_2025) for each factual claim, and do not add any new facts "
+        "that are not in the retrieved passages."))
     _append_log({"ts": time.time(), "event": "grounding_fix", "status": "regenerated",
-                 "sources": sorted(sources)})
-    return handler(request.override(messages=[*request.messages, nudge]))
+                 "sources": sorted(sources), "unsupported": unsupported, "uncited": uncited})
+    retry = handler(request.override(messages=[*request.messages, nudge]))
+    r_msgs = retry.result if isinstance(retry, ModelResponse) else [retry]
+    r_final = r_msgs[-1] if r_msgs else None
+    if r_final is None or getattr(r_final, "tool_calls", None):
+        return retry  # the model chose to search again (e.g. for the named item)
+    return _strip_response(retry, r_final, tool_text, question)
+
+
+def _strip_response(response, final, tool_text: str, question: str = ""):
+    """Response with unsupported entity bullets removed from the final message."""
+    text, removed = strip_unsupported(_message_text(final), tool_text, question)
+    if not removed:
+        return response
+    _append_log({"ts": time.time(), "event": "grounding_strip", "removed": removed})
+    new_final = final.model_copy(update={"content": text})
+    if isinstance(response, ModelResponse):
+        return ModelResponse(result=[*response.result[:-1], new_final],
+                             structured_response=response.structured_response)
+    return new_final
