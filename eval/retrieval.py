@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 
-from careergpt.config import TOP_K
+from careergpt.config import top_k_for
 from careergpt.store import search_rows
 
 
@@ -40,7 +40,7 @@ def is_relevant(match: dict, meta: dict, doc: str) -> bool:
                for field, p in match.items())
 
 
-def retrieve(key: str, query: str, k: int = TOP_K) -> list[tuple[str, dict, str]]:
+def retrieve(key: str, query: str, k: int | None = None) -> list[tuple[str, dict, str]]:
     """Same rows the search tools run (store.search_rows), as (id, meta, doc).
 
     One retrieval path for agent and eval, so the free recall@k gate measures
@@ -50,7 +50,7 @@ def retrieve(key: str, query: str, k: int = TOP_K) -> list[tuple[str, dict, str]
     return [(r["id"], r["metadata"], r["document"]) for r in search_rows(key, query, k)]
 
 
-def score_retrieval(q: dict, k: int = TOP_K, cache: dict | None = None) -> dict | None:
+def score_retrieval(q: dict, k: int | None = None, cache: dict | None = None) -> dict | None:
     """Return recall@k / MRR for one question, or None if it has no gold labels."""
     groups = q.get("gold") or []
     if not groups:
@@ -59,19 +59,20 @@ def score_retrieval(q: dict, k: int = TOP_K, cache: dict | None = None) -> dict 
     out = []
     for g in groups:
         query = g.get("query") or q["query"]
-        ck = (g["collection"], query, k)
+        kg = k or top_k_for(g["collection"])  # default: what the agent sees
+        ck = (g["collection"], query, kg)
         if ck not in cache:
-            cache[ck] = retrieve(g["collection"], query, k)
+            cache[ck] = retrieve(g["collection"], query, kg)
         rows = cache[ck]
         rank = next((r for r, (_, m, d) in enumerate(rows, 1)
                      if is_relevant(g["match"], m, d)), None)
-        out.append({"collection": g["collection"], "rank": rank,
+        out.append({"collection": g["collection"], "rank": rank, "k": kg,
                     "top": [(m.get("doc_title") or m.get("source") or i)[:80]
                             for i, m, _ in rows]})
     hits = sum(o["rank"] is not None for o in out)
     return {"recall_at_k": hits / len(out),
             "mrr": sum(1 / o["rank"] for o in out if o["rank"]) / len(out),
-            "k": k, "groups": out}
+            "k": k or "per-collection", "groups": out}
 
 
 def summarize(records: list[dict]) -> dict:

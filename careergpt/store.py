@@ -22,7 +22,8 @@ import numpy as np
 from chromadb.utils import embedding_functions
 
 from .config import (CHROMA_DIR, COLLECTIONS, EMBED_DEVICE, EMBED_MODEL,
-                     EXPAND_ENABLED, HYBRID_ENABLED, QUERY_PREFIX_ENABLED, TOP_K)
+                     EXPAND_ENABLED, HYBRID_ENABLED, QUERY_PREFIX_ENABLED,
+                     top_k_for)
 
 
 @lru_cache(maxsize=1)
@@ -321,9 +322,12 @@ def _expand_query(query: str, key: str) -> str | None:
     return out if fired else None
 
 
-def search_rows(key: str, query: str, k: int = TOP_K,
+def search_rows(key: str, query: str, k: int | None = None,
                 where: dict | None = None) -> list[dict]:
     """Top-k rows for one collection as dicts: {id, document, metadata, similarity}.
+
+    k=None uses the collection's own setting, config.top_k_for(key)
+    (resumes 10, the rest TOP_K=5 by default).
 
     The single retrieval path (see module docstring): store.search formats these
     for the model, eval/retrieval.py scores them — so the free recall@k gate
@@ -355,6 +359,8 @@ def search_rows(key: str, query: str, k: int = TOP_K,
     user's own words in the running — a row both queries agree on outscores one
     only the expansion found.
     """
+    if k is None:
+        k = top_k_for(key)
     col = get_collection(key)
     n = col.count()
     if n == 0:
@@ -388,7 +394,7 @@ def search_rows(key: str, query: str, k: int = TOP_K,
     return [pos[cid] for cid in order if cid in pos]
 
 
-def search(key: str, query: str, k: int = TOP_K, where: dict | None = None) -> str:
+def search(key: str, query: str, k: int | None = None, where: dict | None = None) -> str:
     """Top-k search in one collection, formatted for the LLM."""
     if get_collection(key).count() == 0:
         return f"No results: the '{key}' collection is empty (data not indexed yet)."

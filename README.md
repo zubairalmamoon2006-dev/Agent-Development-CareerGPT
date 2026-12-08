@@ -58,6 +58,7 @@ cd frontend; npm i; npm run dev # terminal 2 → http://localhost:5173
 | `EMBED_MODEL` | `BAAI/bge-base-en-v1.5` | Embedding model — **must match at index and query time** (rollback: `all-MiniLM-L6-v2` with `CHROMA_DIR=./chroma_db`) |
 | `CHROMA_DIR` | `./chroma_db_bge` | Chroma persistence dir, anchored at repo root (768-dim BGE index; `./chroma_db` is the old 384-dim MiniLM index) |
 | `TOP_K` | `5` | Chunks returned per search |
+| `TOP_K_RESUMES` | `10` | Chunks returned per resume search (any collection can be overridden the same way: `TOP_K_POLICIES`, `TOP_K_BOOKLETS`, `TOP_K_BLOGS`, default `TOP_K`) |
 | `HYBRID_ENABLED` | `0` | `1` = BM25 keyword channel **reorders** vector's top-k (reciprocal rank fusion) — same chunks, better order; `0` = pure vector |
 | `QUERY_PREFIX_ENABLED` | `0` | `1` = prepend the model's query instruction (BGE's "Represent this sentence…" prefix); `0` = plain query, which scored better for BGE. No effect on MiniLM |
 | `TOOL_LOG_PATH` | `./logs/tool_calls.jsonl` | Tool-call audit log |

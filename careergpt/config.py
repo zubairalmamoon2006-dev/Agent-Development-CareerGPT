@@ -60,6 +60,18 @@ EMBED_MODEL = os.getenv("EMBED_MODEL", "BAAI/bge-base-en-v1.5")
 # (migrate_bge.py) sets cuda to move ~39k passages quickly.
 EMBED_DEVICE = os.getenv("EMBED_DEVICE", "cpu")
 TOP_K = int(os.getenv("TOP_K", "5"))
+# Per-collection override of TOP_K: TOP_K_<COLLECTION> (e.g. TOP_K_RESUMES=10).
+# Resumes default to 10 (2026-12-08): resume patterns are spread across many
+# short entries, so the agent sees twice as many; the other collections use TOP_K.
+TOP_K_BY_COLLECTION = {
+    key: int(os.getenv(f"TOP_K_{key.upper()}", "10" if key == "resumes" else str(TOP_K)))
+    for key in COLLECTIONS
+}
+
+
+def top_k_for(key: str) -> int:
+    """Chunks returned per search for one collection (see TOP_K_BY_COLLECTION)."""
+    return TOP_K_BY_COLLECTION.get(key, TOP_K)
 # Hybrid search: a BM25 keyword channel that REORDERS the vector channel's own
 # top-k (RRF). The returned set is always vector's top-k, so recall@k cannot
 # change — only the order. "0" = pure vector (the pre-hybrid behaviour), "1" =

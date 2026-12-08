@@ -18,7 +18,8 @@ CHROMA_DIR (env vars override .env).
     $env:CHROMA_DIR="C:\Users\Lenovo\AppData\Local\Temp\opencode\chroma_db_bge_full"
     python eval/collection_gate.py --no-prefix
 
-Optional: --json out.json writes per-item ranks.
+Optional: --json out.json writes per-item ranks; --k N forces one k for every
+collection (default: each collection's own config.top_k_for, e.g. resumes 10).
 """
 from __future__ import annotations
 
@@ -62,22 +63,28 @@ def main() -> None:
     if "--json" in sys.argv:
         out_path = sys.argv[sys.argv.index("--json") + 1]
         args = [a for a in args if a != out_path]
+    force_k = None
+    if "--k" in sys.argv:
+        force_k = int(sys.argv[sys.argv.index("--k") + 1])
+        args = [a for a in args if a != str(force_k)]
     cols = [a for a in args if a in ALL] or list(ALL)
     ef = store._embedder()
     print(f"model={ef.model_name}  prefix={ef.query_instruction!r}")
     print(f"store={config.CHROMA_DIR}  HYBRID={config.HYBRID_ENABLED}  "
-          f"EXPAND={config.EXPAND_ENABLED}  k={config.TOP_K}")
+          f"EXPAND={config.EXPAND_ENABLED}  "
+          f"k={force_k or config.TOP_K_BY_COLLECTION}")
     result = {}
     for col in cols:
         rows = []
         for it in load_items(col):
-            s = R.score_retrieval({"query": it["query"], "gold": [it["group"]]})
+            s = R.score_retrieval({"query": it["query"], "gold": [it["group"]]}, k=force_k)
             rows.append({"id": it["id"], "query": it["query"], "rank": s["groups"][0]["rank"]})
         result[col] = rows
         print(f"\n[{col}] {len(rows)} items")
         for i, r in enumerate(rows, 1):
             print(f"  {i:2} {r['id']:28} rank={r['rank']}")
-        print(f"  {'n':>3} {'recall@' + str(config.TOP_K):>9} {'MRR':>6}")
+        k = force_k or config.top_k_for(col)
+        print(f"  {'n':>3} {'recall@' + str(k):>9} {'MRR':>6}")
         for n in SIZES:
             if n > len(rows):
                 break
