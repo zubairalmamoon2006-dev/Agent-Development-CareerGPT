@@ -21,7 +21,22 @@ def test_questions_cover_all_categories():
 
 def test_multi_part_questions_need_two_tools():
     qs = [q for q in load_questions(EVAL_DIR / "questions.jsonl") if q["category"] == "multi_part"]
-    assert qs and all(len(q["expected_tools"]) >= 2 for q in qs)
+    # an expected_any group ("blogs OR policies") counts as one required tool
+    assert qs and all(len(q["expected_tools"]) + len(q.get("expected_any", [])) >= 2 for q in qs)
+
+
+def test_score_answer_any_groups_and_dash_normalising():
+    from eval.run_eval import score_answer
+    q = {"expected_tools": ["search_career_booklets"],
+         "expected_any": [["search_placement_blogs", "search_institute_policies"]],
+         "must_mention": ["one page"], "must_mention_any": [["November", "December"]]}
+    ok = score_answer(q, ["search_institute_policies", "search_career_booklets"],
+                      "Keep it One-Page. Day 1 is in December.")
+    assert ok["passed"]
+    bad = score_answer(q, ["search_career_booklets"], "Keep it one page.")
+    assert bad["missing_tools"] == ["search_placement_blogs|search_institute_policies"]
+    assert bad["missing_terms"] == ["November|December"]
+    assert not bad["passed"]
 
 
 def test_gold_file_ids_match_seed_conventions():

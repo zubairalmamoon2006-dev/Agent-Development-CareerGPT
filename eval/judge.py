@@ -4,7 +4,9 @@ chunks the agent actually retrieved (the search tools' outputs in that run).
 One judge call per answered question, so the cost is ~1 extra request per question:
   - only questions where the agent called at least one search tool are judged
     (off-topic / resume-gate answers have no retrieved context to be faithful to);
-  - retrieved context is truncated to MAX_CONTEXT_CHARS, the answer to MAX_ANSWER_CHARS;
+  - retrieved context is capped at MAX_CONTEXT_CHARS, split evenly across the tool calls
+    when over the cap (so the LAST tool of a multi-tool answer is never cut off whole);
+    the answer is truncated to MAX_ANSWER_CHARS;
   - the judge lists at most MAX_CLAIMS short claims.
 
 Per question:
@@ -18,7 +20,8 @@ from __future__ import annotations
 import json
 import re
 
-MAX_CONTEXT_CHARS = 12000
+MAX_CONTEXT_CHARS = 40000   # was 12000: cut 3-tool contexts (~20k) mid-way, so the
+                            # later tools' facts were judged "unsupported"
 MAX_ANSWER_CHARS = 4000
 MAX_CLAIMS = 12
 MEMORY_THRESHOLD = 0.5   # unsupported share above this => memory_flag
@@ -62,7 +65,14 @@ def _parse(text: str) -> list[dict]:
     m = re.search(r"\{.*\}", text, flags=re.DOTALL)
     if not m:
         raise ValueError(f"judge returned no JSON: {text[:200]!r}")
-    claims = json.loads(m.group(0)).get("claims", [])
+    raw = m.group(0)
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        # the judge sometimes copies a stray backslash from the answer ("\_", "\(");
+        # double every backslash that does not start a valid JSON escape, then retry
+        data = json.loads(re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", raw))
+    claims = data.get("claims", [])
     return [c for c in claims if isinstance(c, dict) and c.get("verdict")]
 
 
@@ -70,6 +80,24 @@ def _text(content) -> str:
     if isinstance(content, str):
         return content
     return " ".join(str(c.get("text", "")) if isinstance(c, dict) else str(c) for c in content)
+
+
+def fit_context(parts: list[str], limit: int | None = None) -> str:
+    """Join tool outputs within `limit` chars. Over the limit, every part keeps an equal
+    share (unused share of short parts is handed to the long ones), so no tool's output is
+    dropped just because it came last."""
+    limit = MAX_CONTEXT_CHARS if limit is None else limit
+    if sum(len(p) for p in parts) + 2 * (len(parts) - 1) <= limit:
+        return "\n\n".join(parts)
+    budget = limit - 2 * (len(parts) - 1)
+    caps = [0] * len(parts)
+    remaining = sorted(range(len(parts)), key=lambda i: len(parts[i]))
+    while remaining:
+        share = budget // len(remaining)
+        i = remaining.pop(0)
+        caps[i] = min(len(parts[i]), share)
+        budget -= caps[i]
+    return "\n\n".join(p[:c] for p, c in zip(parts, caps))
 
 
 def judge_answer(judge, question: str, answer: str, tool_outputs: list[dict],
@@ -80,7 +108,7 @@ def judge_answer(judge, question: str, answer: str, tool_outputs: list[dict],
                      if t["tool"] in SEARCH_TOOLS and t["content"].strip()]
     if not context_parts or not answer.strip():
         return None
-    context = "\n\n".join(context_parts)[:MAX_CONTEXT_CHARS]
+    context = fit_context(context_parts)
     prompt = JUDGE_PROMPT.format(max_claims=MAX_CLAIMS, question=question,
                                  context=context, answer=answer[:MAX_ANSWER_CHARS])
     call = (lambda: judge.invoke(prompt))

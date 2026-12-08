@@ -10,7 +10,10 @@ Usage:
 Each question gets a FRESH thread_id, so no conversation state leaks between questions.
 Scoring per question:
   tools_ok    = every expected tool was called AND no forbidden tool was called
-  terms_ok    = every must_mention substring appears in the answer (case-insensitive)
+                AND, for each expected_any group, at least one of its tools was called
+  terms_ok    = every must_mention substring appears in the answer (case-insensitive,
+                hyphens/dashes count as spaces, so "one page" matches "one-page")
+                AND, for each must_mention_any group, at least one of its terms appears
                 AND no must_not_mention substring appears
   passed      = tools_ok AND terms_ok
 Results: printed table + eval/results/<timestamp>.json
@@ -54,7 +57,9 @@ def load_questions(path: Path = QUESTIONS_PATH) -> list[dict]:
         missing = REQUIRED_KEYS - q.keys()
         if missing:
             raise SystemExit(f"{path.name}:{lineno} ({q.get('id', '?')}): missing {sorted(missing)}")
-        bad = (set(q.get("expected_tools", [])) | set(q.get("forbidden_tools", []))) - KNOWN_TOOLS
+        any_tools = {t for g in q.get("expected_any", []) for t in g}
+        bad = (set(q.get("expected_tools", [])) | set(q.get("forbidden_tools", []))
+               | any_tools) - KNOWN_TOOLS
         if bad:
             raise SystemExit(f"{path.name}:{lineno} ({q['id']}): unknown tools {sorted(bad)}")
         questions.append(q)
@@ -67,18 +72,35 @@ def load_questions(path: Path = QUESTIONS_PATH) -> list[dict]:
 # --------------------------------------------------------------------------- #
 # scoring
 # --------------------------------------------------------------------------- #
+_DASHES = re.compile(r"[-‐-―]")
+
+
+def _norm(text: str) -> str:
+    """Lower-case, dashes as spaces, whitespace collapsed: "One-Page" == "one page"."""
+    return " ".join(_DASHES.sub(" ", text.lower()).split())
+
+
 def score_answer(q: dict, tools_called: list[str], answer: str) -> dict:
     called = set(tools_called)
     required = set(q.get("expected_tools", []))
     forbidden = set(q.get("forbidden_tools", []))
 
     missing_tools = sorted(required - called)
+    # expected_any: each group is satisfied by ANY one of its tools (e.g. a timeline can
+    # come from the policies notices or from the blogs). A missed group is reported as
+    # "a|b" so it stays visible in missing_tools.
+    for group in q.get("expected_any", []):
+        if not called & set(group):
+            missing_tools.append("|".join(group))
     forbidden_called = sorted(forbidden & called)
     tools_ok = not missing_tools and not forbidden_called
 
-    answer_l = answer.lower()
-    missing_terms = [t for t in q.get("must_mention", []) if t.lower() not in answer_l]
-    banned_terms = [t for t in q.get("must_not_mention", []) if t.lower() in answer_l]
+    answer_n = _norm(answer)
+    missing_terms = [t for t in q.get("must_mention", []) if _norm(t) not in answer_n]
+    for group in q.get("must_mention_any", []):
+        if not any(_norm(t) in answer_n for t in group):
+            missing_terms.append("|".join(group))
+    banned_terms = [t for t in q.get("must_not_mention", []) if _norm(t) in answer_n]
     terms_ok = not missing_terms and not banned_terms
 
     return {
@@ -336,9 +358,11 @@ def main() -> None:
             s = score_answer(q, tools_called, answer)
         except Exception as e:  # e.g. free-tier 429 — record and keep going
             tools_called, answer, s = [], "", {
-                "tools_ok": False, "missing_tools": sorted(set(q.get("expected_tools", []))),
+                "tools_ok": False, "missing_tools": sorted(set(q.get("expected_tools", [])))
+                + ["|".join(g) for g in q.get("expected_any", [])],
                 "forbidden_called": [], "terms_ok": False,
-                "missing_terms": q.get("must_mention", []), "banned_terms": [],
+                "missing_terms": q.get("must_mention", [])
+                + ["|".join(g) for g in q.get("must_mention_any", [])], "banned_terms": [],
                 "passed": False, "error": f"{type(e).__name__}: {e}"}
         mark = "PASS" if s["passed"] else "FAIL"
         print(f"[{i:2}/{len(questions)}] {mark} {q['id']:28} tools={tools_called}")
