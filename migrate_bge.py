@@ -92,6 +92,7 @@ def main() -> None:
     os.environ["EMBED_DEVICE"] = device
 
     from careergpt import store
+    from careergpt.chunking import split_passages
     from careergpt.config import CHROMA_DIR, COLLECTIONS, EMBED_MODEL
 
     src = Path(args.src) if args.src else Path(CHROMA_DIR)
@@ -151,15 +152,22 @@ def main() -> None:
             ids = batch["ids"]
             if not ids:
                 break
-            docs = batch["documents"]
-            metas = [m if m else {} for m in batch["metadatas"]]
+            # Re-chunk anything longer than the target model's token window
+            # (careergpt/chunking.py) so the new index never truncates.
+            passages = [{**(m or {}), "id": i, "text": d}
+                        for i, d, m in zip(ids, batch["documents"], batch["metadatas"])]
+            passages, _ = split_passages(passages, None, args.model)
+            ids = [p["id"] for p in passages]
+            docs = [p["text"] for p in passages]
+            metas = [{k: v for k, v in p.items() if k not in ("id", "text")}
+                     for p in passages]
             embs = _embed(ef, docs)
             for i in range(0, len(ids), BATCH_UPSERT):
                 sl = slice(i, i + BATCH_UPSERT)
                 dst_col.upsert(ids=ids[sl], documents=docs[sl],
                                metadatas=metas[sl], embeddings=embs[sl])
-            offset += len(ids)
-            done += len(ids)
+            offset += len(batch["ids"])
+            done += len(batch["ids"])
             rate = done / max(time.time() - t0, 0.001)
             print(f"  {name:24} {done:>6}/{total}  ({rate:,.0f} rows/s)", end="\r")
         print(f"  {name:24} {done:>6}/{total}  done in {time.time() - t0:,.1f}s")

@@ -21,6 +21,7 @@ import chromadb
 import numpy as np
 from chromadb.utils import embedding_functions
 
+from .chunking import split_passages
 from .config import (CHROMA_DIR, COLLECTIONS, EMBED_DEVICE, EMBED_MODEL,
                      EXPAND_ENABLED, HYBRID_ENABLED, LIST_MAX_COMPANIES,
                      LIST_POOL_K, LIST_SNIPPET_CHARS, QUERY_PREFIX_ENABLED,
@@ -124,6 +125,17 @@ def upsert_passages(key: str, passages: list[dict], embeddings: list | None = No
     `embeddings` may be passed when they were produced by EMBED_MODEL (verified by ingest.py);
     omit it and Chroma embeds the text itself.
     """
+    # Never store a chunk longer than the model's token window: the encoder
+    # would silently truncate it and its tail would be unsearchable. Fitting
+    # passages pass through unchanged; over-long ones become header-prefixed
+    # pieces (<id>#p<n>) with the same metadata. See careergpt/chunking.py.
+    passages, embeddings = split_passages(passages, embeddings, EMBED_MODEL)
+    if embeddings is not None and any(e is None for e in embeddings):
+        todo = [i for i, e in enumerate(embeddings) if e is None]
+        fresh = _embedder()([passages[i]["text"] for i in todo])
+        embeddings = list(embeddings)
+        for i, e in zip(todo, fresh):
+            embeddings[i] = e
     col = get_collection(key)
     # Chroma caps a single upsert batch (~5461 rows); chunk to stay under it.
     B = 5000

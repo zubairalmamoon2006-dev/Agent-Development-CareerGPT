@@ -13,3 +13,4 @@ __pycache__/
 
 # eval outputs (regenerate locally)
 eval/results/
+chroma_db*/
