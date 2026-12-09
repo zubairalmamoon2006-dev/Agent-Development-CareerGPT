@@ -7,7 +7,7 @@ why it went wrong, what was changed, how it was checked, and whether it is in `m
 Status values: **Pushed** (committed and on `origin/main`), **Local only** (in the working
 tree, not committed), **Proposed** (diagnosed, no code yet), **Open** (known, no fix yet).
 
-Last audited against the code: 2026-12-09 (91 tests pass).
+Last audited against the code: 2026-12-09 (94 tests pass).
 
 ## Summary
 
@@ -24,7 +24,7 @@ Last audited against the code: 2026-12-09 (91 tests pass).
 | 9 | Low scores on multi-tool questions | Pushed | `b451935` |
 | 10 | Minor eligibility list returned 2 firms, not 40 | Pushed | `ea6b372` |
 | 11 | Adaptive chunk count per query | Pushed (agent eval pending) | `ea6b372` |
-| 12 | C-MInDS minor answer quotes the 2022-23 rule | Proposed | none |
+| 12 | C-MInDS minor answer quotes the 2022-23 rule | Pushed | see entry 12 |
 | 13 | Stipend ranking misses quant firms | Pushed | see entry 13 |
 
 ---
@@ -146,8 +146,10 @@ Last audited against the code: 2026-12-09 (91 tests pass).
 - **Date:** 2026-12-09
 - **Query / problem:** asked how to show a C-MInDS minor on the resume, the agent quoted the 2022-23 rule ("1 course") and left out the 2026-27 rule (one basket course tagged M, or two tagged ALC/Elective).
 - **Root cause:** policies hold about 15 yearly versions of the resume guidelines. Older, shorter chunks score higher (~0.68 vs ~0.645), and search output shows only `source=`, not `season` or `is_latest`, so the model cannot tell old from current.
-- **Proposed fix:** print season and latest flag in search output, a prompt rule to prefer the latest season, and demote `is_latest=False` rows in policies.
-- **Status:** Proposed, waiting for approval. Not in code (no `season` / `is_latest` handling in `store.py`).
+- **Fix:** (a) `store.search` prints `season=` and `latest=yes/no` next to each policy chunk; (b) `_vector_topk` widens the policies vector pool to max(3k, 20) and adds `LATEST_BOOST` (0.05) to rows with `is_latest=True` before keeping top k (reported similarity stays raw cosine; `LATEST_BOOST=0` or `RECENCY_COLLECTIONS=` turns it off); (c) prompt rule: when seasons disagree, follow the newest, name its year, and call older rules superseded.
+- **Files:** `careergpt/config.py`, `careergpt/store.py`, `careergpt/prompts.py`, `tests/test_recency.py`
+- **Tests / eval:** the C-MInDS query now returns four 2026-27 resume-guideline chunks (with the M-tag / two ALC-Elective rule) where before it returned none. Policies gate at n=30: recall 0.900 -> 0.933, MRR 0.825 -> 0.851. 94 tests pass. Not yet re-run through the full agent.
+- **Status:** Pushed. Follow-up: no C-MInDS basket course list exists in any collection.
 
 ## 13. Stipend ranking misses quant firms
 

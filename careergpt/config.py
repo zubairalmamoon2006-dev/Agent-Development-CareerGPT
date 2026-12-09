@@ -93,6 +93,16 @@ def top_k_for(key: str) -> int:
 # vector query per search (~the time of the search itself, no LLM call).
 ADAPTIVE_K_ENABLED = os.getenv("ADAPTIVE_K_ENABLED", "1").strip().lower() in ("1", "true", "yes")
 ADAPTIVE_POOL_K = int(os.getenv("ADAPTIVE_POOL_K", "20"))
+# Recency preference (2026-12-09, FIXES_LOG #12): policies hold ~15 yearly
+# versions of the same notice (e.g. resume verification guidelines 2021-22 ..
+# 2026-27). Older, shorter chunks out-scored the current ones on cosine
+# (~0.68 vs ~0.645), so "minor on resume" got the 2022-23 rule. For these
+# collections the vector channel looks at a wider pool and adds LATEST_BOOST to
+# the ranking score of rows whose metadata has is_latest=True, then keeps top k.
+# The reported `similarity` stays raw cosine. LATEST_BOOST=0 turns it off.
+RECENCY_COLLECTIONS = frozenset(
+    c.strip() for c in os.getenv("RECENCY_COLLECTIONS", "policies").split(",") if c.strip())
+LATEST_BOOST = float(os.getenv("LATEST_BOOST", "0.05"))
 # Hybrid search: a BM25 keyword channel that REORDERS the vector channel's own
 # top-k (RRF). The returned set is always vector's top-k, so recall@k cannot
 # change — only the order. "0" = pure vector (the pre-hybrid behaviour), "1" =

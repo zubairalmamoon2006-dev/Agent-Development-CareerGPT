@@ -26,8 +26,8 @@ from .chunking import split_passages
 from .config import (ADAPTIVE_K_ENABLED, ADAPTIVE_POOL_K,
                      CHROMA_DIR, COLLECTIONS, EMBED_DEVICE, EMBED_MODEL,
                      EXPAND_ENABLED, HYBRID_ENABLED, LIST_MAX_COMPANIES,
-                     LIST_POOL_K, LIST_SNIPPET_CHARS, QUERY_PREFIX_ENABLED,
-                     top_k_for)
+                     LATEST_BOOST, LIST_POOL_K, LIST_SNIPPET_CHARS,
+                     QUERY_PREFIX_ENABLED, RECENCY_COLLECTIONS, top_k_for)
 
 
 @lru_cache(maxsize=1)
@@ -358,6 +358,40 @@ def resolve_k(key: str, query: str, where: dict | None = None,
     return adaptive_k.choose_k(key, query, list(best.values()), fixed)
 
 
+def _is_latest(meta: dict) -> bool:
+    v = meta.get("is_latest")
+    return v is True or str(v).strip().lower() in ("true", "1", "yes")
+
+
+def _vector_topk(col, key: str, text: str, k: int, n: int,
+                 where: dict | None) -> list[dict]:
+    """Vector top-k. For RECENCY_COLLECTIONS (policies) the pool is widened and
+    rows with is_latest=True get LATEST_BOOST added to their ranking score, so
+    the current version of a yearly notice beats an older, shorter near-copy
+    (FIXES_LOG #12). `similarity` on each row stays the raw cosine."""
+    if key not in RECENCY_COLLECTIONS or LATEST_BOOST <= 0:
+        return _vector_rows(col.query(query_texts=[text], n_results=min(k, n),
+                                      where=where))
+    pool = _vector_rows(col.query(query_texts=[text],
+                                  n_results=min(max(3 * k, ADAPTIVE_POOL_K), n),
+                                  where=where))
+    pool.sort(key=lambda r: r["similarity"]
+              + (LATEST_BOOST if _is_latest(r["metadata"]) else 0.0),
+              reverse=True)
+    return pool[:k]
+
+
+def _version_tag(meta: dict) -> str:
+    """' season=2026-27 latest=yes' for versioned documents, so the model can
+    tell the current notice from an older year's copy."""
+    parts = []
+    if meta.get("season"):
+        parts.append(f"season={meta['season']}")
+    if "is_latest" in meta:
+        parts.append(f"latest={'yes' if _is_latest(meta) else 'no'}")
+    return (" " + " ".join(parts)) if parts else ""
+
+
 def search_rows(key: str, query: str, k: int | None = None,
                 where: dict | None = None) -> list[dict]:
     """Top-k rows for one collection as dicts: {id, document, metadata, similarity}.
@@ -402,11 +436,9 @@ def search_rows(key: str, query: str, k: int | None = None,
     alt = _expand_query(query, key) if EXPAND_ENABLED else None
     if k is None:
         k = resolve_k(key, query, where, alt=alt)
-    vrows = _vector_rows(col.query(query_texts=[query], n_results=min(k, n),
-                                   where=where))
+    vrows = _vector_topk(col, key, query, k, n, where)
     if alt and vrows:
-        erows = _vector_rows(col.query(query_texts=[alt], n_results=min(k, n),
-                                       where=where))
+        erows = _vector_topk(col, key, alt, k, n, where)
         if erows:
             # Shared ids keep the ORIGINAL row: `similarity` should describe the
             # query the caller actually asked, not the rewritten one.
@@ -438,7 +470,8 @@ def search(key: str, query: str, k: int | None = None, where: dict | None = None
     if not rows:
         return f"No relevant passages found in '{key}'."
     return "\n\n".join(
-        f"[{i}] source={r['metadata'].get('source', 'unknown')} "
+        f"[{i}] source={r['metadata'].get('source', 'unknown')}"
+        f"{_version_tag(r['metadata']) if key in RECENCY_COLLECTIONS else ''} "
         f"similarity={r['similarity']:.2f}\n{r['document']}"
         for i, r in enumerate(rows, 1)
     )
