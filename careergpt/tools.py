@@ -7,15 +7,17 @@ from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
 from .eligibility import format_by_minor
+from .stipends import format_stipend_ranking
 from .store import search, search_companies, search_resumes
 
 
 @tool
-def search_placement_blogs(query: str, list_all: bool = False,
+def search_placement_blogs(query: str = "", list_all: bool = False,
                            domain: Literal["any", "internship", "placement"] = "any",
                            eligible_minor: Literal["none", "CS or DS", "CS", "DS", "SysCon",
                                                    "IEOR", "Robotics", "Physics"] = "none",
-                           year: str = "") -> str:
+                           year: str = "", rank_by_stipend: bool = False,
+                           min_stipend_inr: int = 0, top_n: int = 50) -> str:
     """Search placement and internship blogs and portal records (current and previous years).
     Use for: which companies visit campus, roles offered, job descriptions, domains a company
     hires for, recruitment timelines (when shortlisting starts, order of tests/interviews),
@@ -36,7 +38,20 @@ def search_placement_blogs(query: str, list_all: bool = False,
     names both or says "CS/CMInDS minor". This skips the semantic search and scans the
     "Open For" field of every IAF/JAF post, so it returns the COMPLETE list of matching
     companies, grouped by Quant / Software, AI/ML & data / Other. Combine with domain (and
-    year, e.g. "2025-26", only if the student named one). The query is then ignored."""
+    year, e.g. "2025-26", only if the student named one). The query is then ignored.
+
+    rank_by_stipend: set True for questions that RANK or FILTER internships by stipend
+    amount, such as "highest stipends", "top paying internships", "hierarchical order of
+    stipends", "which internships pay above 1 lakh", "stipends more than 50k". This skips
+    the semantic search and scans the stipend of EVERY internship post, converts foreign
+    currencies (USD, EUR, HKD, ...) to INR a month, and ranks companies by their highest
+    offer. min_stipend_inr: the threshold in rupees a month (1 lakh = 100000, 50k = 50000);
+    0 when the student gave none. top_n: how many companies to return (default 50; raise it,
+    e.g. to 300, when the student asks for the full list). Combine with year only if the
+    student named one. Not for the stipend of one named company: search for it instead."""
+    if rank_by_stipend:
+        return format_stipend_ranking(max(0, min_stipend_inr), year.strip() or None,
+                                      max(1, min(top_n, 300)))
     if eligible_minor != "none":
         minors = {"CS", "DS"} if eligible_minor == "CS or DS" else {eligible_minor}
         return format_by_minor(minors,

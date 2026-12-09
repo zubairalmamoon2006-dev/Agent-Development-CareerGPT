@@ -21,7 +21,8 @@ rank 1 and a sharp score drop behind it) and too few for an open advice question
    That count is then clamped to the type's [min, max].
 
 List questions are not handled here: they already have their own paths
-(search_placement_blogs list_all / eligible_minor, resume company mode).
+(search_placement_blogs list_all / eligible_minor / rank_by_stipend, resume company
+mode).
 
 Calibrated 2026-12-09 on eval/collection_gate.py (30 questions per collection,
 BGE-base, hybrid on). The rules and bounds were tuned on the same 120 items
