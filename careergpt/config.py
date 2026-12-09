@@ -85,6 +85,14 @@ LIST_SNIPPET_CHARS = int(os.getenv("LIST_SNIPPET_CHARS", "450"))
 def top_k_for(key: str) -> int:
     """Chunks returned per search for one collection (see TOP_K_BY_COLLECTION)."""
     return TOP_K_BY_COLLECTION.get(key, TOP_K)
+# Adaptive chunk count (careergpt/adaptive_k.py): when a search does not pass an
+# explicit k, pick it per query from its type (lookup / advice / multi-part) and
+# how sharply the cosine scores of a vector pool of ADAPTIVE_POOL_K drop, within
+# per-collection [min, max] bounds. "1" (default) = adaptive; "0" = the fixed
+# TOP_K_BY_COLLECTION above, the behaviour before 2026-12-09. Costs one extra
+# vector query per search (~the time of the search itself, no LLM call).
+ADAPTIVE_K_ENABLED = os.getenv("ADAPTIVE_K_ENABLED", "1").strip().lower() in ("1", "true", "yes")
+ADAPTIVE_POOL_K = int(os.getenv("ADAPTIVE_POOL_K", "20"))
 # Hybrid search: a BM25 keyword channel that REORDERS the vector channel's own
 # top-k (RRF). The returned set is always vector's top-k, so recall@k cannot
 # change — only the order. "0" = pure vector (the pre-hybrid behaviour), "1" =

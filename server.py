@@ -23,7 +23,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from careergpt.agent import build_agent
-from careergpt.middleware import _message_text, extract_sources
+from careergpt.middleware import _message_text, answer_sources, current_turn
 from careergpt.store import get_collection
 from careergpt.config import COLLECTIONS
 
@@ -98,6 +98,8 @@ def chat(req: ChatReq):
         try:
             for state in agent.stream(payload, cfg, stream_mode="values"):
                 msgs = state["messages"]
+                if seen == 0:  # skip earlier turns' history: only this turn's messages
+                    seen = len(msgs) - len(current_turn(msgs))
                 for m in msgs[seen:]:
                     if id(m) in emitted:
                         continue
@@ -109,7 +111,7 @@ def chat(req: ChatReq):
                     if m.type == "ai" and not getattr(m, "tool_calls", None) and text:
                         # final (possibly grounding-rewritten) answer
                         yield _sse("answer", {"text": text})
-                        yield _sse("sources", {"labels": sorted(extract_sources(msgs))})
+                        yield _sse("sources", {"labels": sorted(answer_sources(msgs, text))})
                 seen = len(msgs)
             yield _sse("done", {"session_id": session_id})
         except Exception as e:  # surface model/API errors to the UI, don't die silently

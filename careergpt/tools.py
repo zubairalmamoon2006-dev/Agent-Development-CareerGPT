@@ -6,12 +6,16 @@ from langchain.tools import tool, ToolRuntime
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
+from .eligibility import format_by_minor
 from .store import search, search_companies, search_resumes
 
 
 @tool
 def search_placement_blogs(query: str, list_all: bool = False,
-                           domain: Literal["any", "internship", "placement"] = "any") -> str:
+                           domain: Literal["any", "internship", "placement"] = "any",
+                           eligible_minor: Literal["none", "CS or DS", "CS", "DS", "SysCon",
+                                                   "IEOR", "Robotics", "Physics"] = "none",
+                           year: str = "") -> str:
     """Search placement and internship blogs and portal records (current and previous years).
     Use for: which companies visit campus, roles offered, job descriptions, domains a company
     hires for, recruitment timelines (when shortlisting starts, order of tests/interviews),
@@ -24,7 +28,20 @@ def search_placement_blogs(query: str, list_all: bool = False,
     Leave False for questions about one named company or one specific fact.
 
     domain: only used with list_all. "internship" for summer internships (IAF posts),
-    "placement" for full-time placements (JAF posts), "any" when the student did not say."""
+    "placement" for full-time placements (JAF posts), "any" when the student did not say.
+
+    eligible_minor: set it for questions about WHO MAY APPLY by minor, such as "which
+    companies require / accept a CS or C-MInDS minor?", "can a DS minor student apply to
+    ...?". "DS" means the Data Science minor (C-MInDS / CMInDS). "CS or DS" when the student
+    names both or says "CS/CMInDS minor". This skips the semantic search and scans the
+    "Open For" field of every IAF/JAF post, so it returns the COMPLETE list of matching
+    companies, grouped by Quant / Software, AI/ML & data / Other. Combine with domain (and
+    year, e.g. "2025-26", only if the student named one). The query is then ignored."""
+    if eligible_minor != "none":
+        minors = {"CS", "DS"} if eligible_minor == "CS or DS" else {eligible_minor}
+        return format_by_minor(minors,
+                               domain if domain in ("internship", "placement") else None,
+                               year.strip() or None)
     if list_all:
         where = {"domain": domain} if domain in ("internship", "placement") else None
         return search_companies("blogs", query, where=where)
@@ -51,7 +68,9 @@ def search_resume_patterns(query: str) -> str:
     query: results then come from that company's own resumes, one group per domain it
     hired for (e.g. Analytics AND Software).
     Keep the student's year (e.g. 2025-26), "internship" or "placement", and domain words in
-    the query: they are applied as filters on the resumes searched."""
+    the query: they are applied as filters on the resumes searched. Do NOT add a year,
+    domain or internship/placement word the student did not use: for a named company,
+    leaving out domain words returns every domain it hires into."""
     return search_resumes(query)
 
 

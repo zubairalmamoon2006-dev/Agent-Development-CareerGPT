@@ -46,7 +46,7 @@ from careergpt import agent as agent_mod          # noqa: E402
 from careergpt import config                      # noqa: E402
 from careergpt import middleware as mw            # noqa: E402
 from careergpt import store as store_mod          # noqa: E402
-from careergpt.middleware import _message_text, extract_sources, scrub_roll_numbers
+from careergpt.middleware import _message_text, answer_sources, current_turn, scrub_roll_numbers
 
 scrub = scrub_roll_numbers
 
@@ -295,7 +295,7 @@ def _end(qid: str, entry: dict, answer: str | None, msgs: list, err: str | None)
     try:
         if answer:
             _tracer.emit("answer", query_id=qid, text=scrub(answer),
-                         sources=sorted(extract_sources(msgs)))
+                         sources=sorted(answer_sources(msgs, answer)))
     except Exception:
         pass
     try:
@@ -325,6 +325,8 @@ def _traced_stream(graph, payload=None, config=None, **kwargs):
                 _active.reset(tok)
             if isinstance(state, dict) and "messages" in state:
                 msgs = state["messages"]
+                if seen == 0:  # skip earlier turns' history: only this turn's messages
+                    seen = len(msgs) - len(current_turn(msgs))
                 for m in msgs[seen:]:
                     if id(m) in emitted:
                         continue

@@ -80,6 +80,26 @@ def citation_keys(sources: set[str]) -> set[str]:
     return keys
 
 
+def current_turn(messages) -> list:
+    """Messages after the latest human message: this turn's tool calls and results.
+    Session history is kept across turns, so the whole list holds every earlier
+    turn's retrievals too."""
+    msgs = list(messages or [])
+    last = max((i for i, m in enumerate(msgs) if getattr(m, "type", "") == "human"), default=-1)
+    return msgs[last + 1:]
+
+
+def answer_sources(messages, answer: str) -> set[str]:
+    """Source labels for the answer's "Sources used" footer: this turn's sources the
+    answer cites (all of this turn's sources if it cites none by label), plus any
+    earlier-turn source the answer names in full. Not every label in the session."""
+    turn = extract_sources(current_turn(messages))
+    a = (answer or "").lower()
+    cited = {s for s in turn if any(k.lower() in a for k in citation_keys({s}))}
+    earlier = {s for s in extract_sources(messages) - turn if s.lower() in a}
+    return (cited or turn) | earlier
+
+
 def answer_cites(answer: str, sources: set[str]) -> bool:
     a = (answer or "").lower()
     return any(k.lower() in a for k in citation_keys(sources))

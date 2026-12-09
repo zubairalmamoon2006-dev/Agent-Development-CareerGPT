@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import re
 
-from careergpt.config import top_k_for
 from careergpt.store import search_rows
 
 
@@ -59,11 +58,14 @@ def score_retrieval(q: dict, k: int | None = None, cache: dict | None = None) ->
     out = []
     for g in groups:
         query = g.get("query") or q["query"]
-        kg = k or top_k_for(g["collection"])  # default: what the agent sees
-        ck = (g["collection"], query, kg)
+        # k=None: the search decides, exactly as for the agent (adaptive per
+        # query when ADAPTIVE_K_ENABLED=1, else config.top_k_for). The k recorded
+        # is how many chunks actually came back.
+        ck = (g["collection"], query, k)
         if ck not in cache:
-            cache[ck] = retrieve(g["collection"], query, kg)
+            cache[ck] = retrieve(g["collection"], query, k)
         rows = cache[ck]
+        kg = len(rows)
         rank = next((r for r, (_, m, d) in enumerate(rows, 1)
                      if is_relevant(g["match"], m, d)), None)
         out.append({"collection": g["collection"], "rank": rank, "k": kg,

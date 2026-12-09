@@ -71,27 +71,29 @@ def main() -> None:
     ef = store._embedder()
     print(f"model={ef.model_name}  prefix={ef.query_instruction!r}")
     print(f"store={config.CHROMA_DIR}  HYBRID={config.HYBRID_ENABLED}  "
-          f"EXPAND={config.EXPAND_ENABLED}  "
+          f"EXPAND={config.EXPAND_ENABLED}  ADAPTIVE_K={config.ADAPTIVE_K_ENABLED}  "
           f"k={force_k or config.TOP_K_BY_COLLECTION}")
     result = {}
     for col in cols:
         rows = []
         for it in load_items(col):
             s = R.score_retrieval({"query": it["query"], "gold": [it["group"]]}, k=force_k)
-            rows.append({"id": it["id"], "query": it["query"], "rank": s["groups"][0]["rank"]})
+            rows.append({"id": it["id"], "query": it["query"], "rank": s["groups"][0]["rank"],
+                         "n": s["groups"][0]["k"]})
         result[col] = rows
         print(f"\n[{col}] {len(rows)} items")
         for i, r in enumerate(rows, 1):
-            print(f"  {i:2} {r['id']:28} rank={r['rank']}")
-        k = force_k or config.top_k_for(col)
-        print(f"  {'n':>3} {'recall@' + str(k):>9} {'MRR':>6}")
+            print(f"  {i:2} {r['id']:28} rank={r['rank']}  n={r['n']}")
+        k = force_k or ("adaptive" if config.ADAPTIVE_K_ENABLED else config.top_k_for(col))
+        print(f"  {'n':>3} {'recall@' + str(k):>15} {'MRR':>6} {'chunks':>7}")
         for n in SIZES:
             if n > len(rows):
                 break
             sub = rows[:n]
             rec = sum(r["rank"] is not None for r in sub) / n
             mrr = sum(1 / r["rank"] for r in sub if r["rank"]) / n
-            print(f"  {n:>3} {rec:>9.3f} {mrr:>6.3f}")
+            avg = sum(r["n"] for r in sub) / n
+            print(f"  {n:>3} {rec:>15.3f} {mrr:>6.3f} {avg:>7.1f}")
     if "--json" in sys.argv:
         Path(out_path).write_text(json.dumps(result, indent=1))
 

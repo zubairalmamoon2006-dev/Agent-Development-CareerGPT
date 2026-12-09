@@ -204,3 +204,22 @@ def test_answer_cites_resume_repository_head():
     srcs = {"placement resume repository 2026-27 / Analytics / American Express"}
     assert answer_cites("Use SQL segmentation (`placement resume repository 2026-27`).", srcs)
     assert not answer_cites("Use SQL segmentation (placement prep).", srcs)
+
+
+def test_answer_sources_only_counts_this_turn():
+    from langchain_core.messages import AIMessage
+    from careergpt.middleware import answer_sources
+    old_tool = ToolMessage("[1] source=University Internship Booklet 2026-27 similarity=0.5\nx",
+                           tool_call_id="c0")
+    new_tool = ToolMessage(
+        "[1] source=internship resume repository 2025-26 / Analytics / American Express similarity=0.6\ny\n\n"
+        "[2] source=placement_blog_2025-26 similarity=0.5\nz", tool_call_id="c2")
+    msgs = [HumanMessage("q1"), old_tool, AIMessage("a1"), HumanMessage("q2"), new_tool]
+    ans = "Credit scoring (internship resume repository 2025-26 / Analytics / American Express)."
+    assert answer_sources(msgs, ans) == {"internship resume repository 2025-26 / Analytics / American Express"}
+    # cites nothing by label: fall back to this turn's sources, never earlier turns'
+    assert answer_sources(msgs, "no citation") == {
+        "internship resume repository 2025-26 / Analytics / American Express", "placement_blog_2025-26"}
+    # an earlier turn's source counts only when the answer names it in full
+    assert "University Internship Booklet 2026-27" in answer_sources(
+        msgs, ans + " See University Internship Booklet 2026-27.")
