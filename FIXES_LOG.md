@@ -7,8 +7,7 @@ why it went wrong, what was changed, how it was checked, and whether it is in `m
 Status values: **Pushed** (committed and on `origin/main`), **Local only** (in the working
 tree, not committed), **Proposed** (diagnosed, no code yet), **Open** (known, no fix yet).
 
-Last audited against the code: 2026-12-09 at `3fd52c1` (91 tests pass, including the
-uncommitted stipend tests).
+Last audited against the code: 2026-12-09 (91 tests pass).
 
 ## Summary
 
@@ -26,7 +25,7 @@ uncommitted stipend tests).
 | 10 | Minor eligibility list returned 2 firms, not 40 | Pushed | `ea6b372` |
 | 11 | Adaptive chunk count per query | Pushed (agent eval pending) | `ea6b372` |
 | 12 | C-MInDS minor answer quotes the 2022-23 rule | Proposed | none |
-| 13 | Stipend ranking misses quant firms | Local only | none |
+| 13 | Stipend ranking misses quant firms | Pushed | see entry 13 |
 
 ---
 
@@ -158,4 +157,4 @@ uncommitted stipend tests).
 - **Fix:** `stipends.py` scans the stipend of every internship post, converts USD, EUR, HKD and others to INR a month (rates hardcoded, early Dec 2026), ranks companies by highest offer, and flags figures over ₹10L a month as CHECK. New `rank_by_stipend`, `min_stipend_inr`, `top_n` params on `search_placement_blogs`, plus a prompt line.
 - **Files:** `careergpt/stipends.py` (new), `careergpt/tools.py`, `careergpt/prompts.py`, `careergpt/adaptive_k.py` (docstring), `tests/test_stipends.py` (new)
 - **Tests / eval:** 131 companies (334 offers) at or above ₹1L a month; top: HRT, Tower, Da Vinci, Jane Street, Citadel. 91 tests pass.
-- **Status:** Local only, waiting for approval to commit. Placement CTC is not covered yet.
+- **Status:** Pushed 2026-12-09 at the user's request. Placement CTC is not covered yet.
