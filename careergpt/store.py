@@ -25,8 +25,9 @@ from . import adaptive_k
 from .chunking import split_passages
 from .config import (ADAPTIVE_K_ENABLED, ADAPTIVE_POOL_K,
                      CHROMA_DIR, COLLECTIONS, EMBED_DEVICE, EMBED_MODEL,
-                     EXPAND_ENABLED, HYBRID_ENABLED, LIST_MAX_COMPANIES,
-                     LATEST_BOOST, LIST_POOL_K, LIST_SNIPPET_CHARS,
+                     EXPAND_ENABLED, FILTER_MIN_ROWS, HYBRID_ENABLED,
+                     LIST_MAX_COMPANIES, LATEST_BOOST, LIST_POOL_K,
+                     LIST_SNIPPET_CHARS, METADATA_FILTERS_ENABLED,
                      QUERY_PREFIX_ENABLED, RECENCY_COLLECTIONS, top_k_for)
 
 
@@ -463,13 +464,21 @@ def search_rows(key: str, query: str, k: int | None = None,
 
 
 def search(key: str, query: str, k: int | None = None, where: dict | None = None) -> str:
-    """Top-k search in one collection, formatted for the LLM."""
+    """Top-k search in one collection, formatted for the LLM.
+
+    With no explicit `where`, blogs and policies apply the filters the query
+    states (filtered_search_rows) and say so in a first line."""
     if get_collection(key).count() == 0:
         return f"No results: the '{key}' collection is empty (data not indexed yet)."
-    rows = search_rows(key, query, k, where)
+    note = ""
+    if where is None:
+        rows, applied, dropped = filtered_search_rows(key, query, k)
+        note = _query_filter_note(key, applied, dropped)
+    else:
+        rows = search_rows(key, query, k, where)
     if not rows:
         return f"No relevant passages found in '{key}'."
-    return "\n\n".join(
+    return (note + "\n\n" if note else "") + "\n\n".join(
         f"[{i}] source={r['metadata'].get('source', 'unknown')}"
         f"{_version_tag(r['metadata']) if key in RECENCY_COLLECTIONS else ''} "
         f"similarity={r['similarity']:.2f}\n{r['document']}"
@@ -933,3 +942,269 @@ def search_resumes_by_company(query: str, per_domain: int | None = None,
     """Earlier API: company mode only, None when the query names no company."""
     return search_resumes(query, per_domain=per_domain, max_domains=max_domains) \
         if companies_in_query(query) else None
+
+
+# --------------------------------------------------------------------------- #
+# query-derived metadata filters for blogs and policies (FIXES_LOG #14).
+# Blogs: "what roles does Jane Street offer?" was a plain top-k over 28.5k chunks
+# from ~2k companies, so chunks about other firms filled the slots the named firm
+# did not, and the model blended them into the answer. Every blog chunk carries
+# company / year / domain (internship|placement), so a named company, an
+# academic year and internship/placement become a Chroma `where`. Policies: a
+# named academic year ("2023-24") becomes a `season` filter; with no year the
+# LATEST_BOOST ranking applies as before. A filter that leaves fewer than
+# FILTER_MIN_ROWS chunks is dropped (least important first), down to the plain
+# unfiltered search, so recall never falls below the unfiltered path.
+# --------------------------------------------------------------------------- #
+
+# Single-word blog company keys that are ordinary words in student questions.
+_BLOG_GENERIC = _GENERIC_COMPANY_NAMES | {
+    "assessment", "catalyst", "clear", "commotion", "communicate", "conversely",
+    "digital", "discovery", "eclipse", "edge", "engineer", "equilibrium",
+    "extended", "first", "liminal", "lyric", "marsh", "oil", "one", "quest",
+    "raven", "recording", "reminder", "rhythm", "swan", "temple", "urban",
+    "vantage", "vine", "wood", "willing", "plum", "bespoke", "chronicle",
+    "minimalist", "multiplier", "uncompromised", "nri", "games", "layer",
+    "mercury",
+}
+# A form containing one of these words is a post title, not a firm
+# ("Placements 2023-24", "Quant Mock Test 1", "Cutoff for IATs & ICTs").
+_POST_WORDS = {"placement", "internship", "intern", "interview", "test", "mock",
+               "schedule", "shortlist", "update", "result", "session", "cutoff",
+               "deadline", "announcement", "registration", "workshop", "webinar",
+               "talk", "notice", "reminder", "postponement", "preparatory"}
+# A derived (not full-key) form with one of these is a phrase, not a firm name.
+_FUNCTION_WORDS = {"for", "of", "on", "by", "to", "in", "with", "at", "is", "as",
+                   "be", "will", "how", "what", "from", "about"}
+# First words that do not identify one firm on their own.
+_GENERIC_FIRST = {"american", "indian", "national", "international", "global",
+                  "united", "general", "future", "smart", "green", "standard",
+                  "royal", "new", "open", "data", "bank", "small", "reserve",
+                  "institute", "knowledge", "interview", "schedule", "texas"}
+# Student spellings that match no company key as written.
+_BLOG_EXTRA_ALIASES = {"jp morgan": "jp morgan chase", "jpmorgan": "jp morgan chase",
+                       "jpm": "jp morgan chase", "hrt": "hudson river"}
+_blog_company_cache: tuple[int, dict] | None = None
+
+
+def _squash(s: str) -> str:
+    return s.replace(" ", "")
+
+
+def _blog_companies() -> dict[str, set[str]]:
+    """match form -> raw `company` values in blogs (cached on row count).
+
+    Forms per company name: its noise-free key ("Citadel Securities" ->
+    "citadel securitie"), the key without spaces ("D.E.Shaw" and "DE Shaw" both
+    -> "deshaw"), its first two raw words when noise removal emptied or shortened
+    it ("Tower Research Capital" -> "tower research", "Capital One"), and the
+    key's first word when every key starting with that word names one firm
+    ("citadel", "goldman", "morgan"). Keys that are ordinary words are skipped.
+    Names whose key EXTENDS a matched key ("de shaw interview schedule") are
+    folded in, so a match collects every spelling of the firm."""
+    global _blog_company_cache
+    col = get_collection("blogs")
+    n = col.count()
+    if _blog_company_cache and _blog_company_cache[0] == n:
+        return _blog_company_cache[1]
+    by_key: dict[str, set[str]] = {}
+    for m in (col.get(include=["metadatas"])["metadatas"] if n else []):
+        name = (m or {}).get("company")
+        key = _name_tokens(name) if name else ""
+        if key:
+            by_key.setdefault(key, set()).add(name)
+    forms: dict[str, set[str]] = {}
+
+    for short in set(_SHORT_FIRMS.values()) & set(by_key):
+        forms[short] = set(by_key[short])  # only reachable via _SHORT_FIRMS
+
+    def add(form: str, names: set[str], derived: bool = False) -> None:
+        words = form.split()
+        post_title = any(w in _POST_WORDS or w.isdigit() for w in words) \
+            or any(p in form for p in ("placement2", "internship2"))  # squashed titles
+        if (len(form) >= 3 and form not in _BLOG_GENERIC and not post_title
+                and not (derived and _FUNCTION_WORDS & set(words))):
+            forms.setdefault(form, set()).update(names)
+
+    first_seconds: dict[str, set[str]] = {}
+    for key, names in by_key.items():
+        add(key, names)
+        if " " in key and len(_squash(key)) >= 5:
+            add(_squash(key), names, derived=True)
+        for name in names:
+            raw = _fold(_TOKEN.findall(re.sub(r"[\(\[].*?[\)\]]", " ", name)
+                                       .replace(".", "").lower()))
+            if len(raw) >= 2 and " ".join(raw[:2]) != key:
+                add(" ".join(raw[:2]), {name}, derived=True)
+        w = key.split()
+        if len(w) >= 2:
+            first_seconds.setdefault(w[0], set()).add(w[1])
+    prose = _prose_words()
+    for first, seconds in first_seconds.items():
+        if len(seconds) == 1 and len(first) >= 5 and first not in _GENERIC_FIRST \
+                and first not in forms and first not in prose:
+            add(first, set().union(*(v for k2, v in by_key.items()
+                                     if k2.split()[0] == first)))
+    # fold in names whose key extends a form ("de shaw" + "de shaw design")
+    for form in list(forms):
+        if " " in form:
+            for key, names in by_key.items():
+                if key.startswith(form + " "):
+                    forms[form] |= names
+        sq = _squash(form)
+        for key, names in by_key.items():
+            if _squash(key) == sq:
+                forms[form] |= names
+    _blog_company_cache = (n, forms)
+    return forms
+
+
+_prose_cache: frozenset | None = None
+
+
+def _prose_words(min_docs: int = 3) -> frozenset:
+    """Words in at least `min_docs` booklet or policy chunks: ordinary prose
+    ("bombay", "quant", "prepare"), so a bare first word of a company name that
+    is one of them ("Bombay Shirts", "Quant Mock Test") never counts as naming
+    that company."""
+    global _prose_cache
+    if _prose_cache is None:
+        df: dict[str, int] = {}
+        for key in ("booklets", "policies"):
+            try:
+                docs = get_collection(key).get(include=["documents"])["documents"]
+            except Exception:
+                docs = []
+            for d in docs:
+                for w in set(_fold(_TOKEN.findall((d or "").lower()))):
+                    df[w] = df.get(w, 0) + 1
+        _prose_cache = frozenset(w for w, c in df.items() if c >= min_docs)
+    return _prose_cache
+
+
+# Two-letter firm names, matched only when the query writes them in capitals.
+_SHORT_FIRMS = {"EY": "ey"}
+
+
+def blog_companies_in_query(query: str) -> dict[str, set[str]]:
+    """Blog companies the query names: matched form -> raw company names.
+
+    Abbreviations are expanded first ("Amex" -> "American Express"). The query's
+    word n-grams (5 words down to 1) are looked up as written and without spaces;
+    a longer match claims its words, so "jp morgan" is not also read as
+    "morgan" (Stanley)."""
+    q = query or ""
+    for ab, (full, keys) in _ALIASES.items():
+        if "blogs" in keys:
+            q = re.sub(rf"\b{re.escape(ab)}\b", full, q, flags=re.IGNORECASE)
+    toks = _fold(_TOKEN.findall(q.replace(".", "").lower()))
+    forms = _blog_companies()
+    squashed: dict[str, str] = {}
+    for f in forms:
+        squashed.setdefault(_squash(f), f)
+    used = [False] * len(toks)
+    found: dict[str, set[str]] = {}
+    for size in range(min(5, len(toks)), 0, -1):
+        for i in range(len(toks) - size + 1):
+            if any(used[i:i + size]):
+                continue
+            gram = " ".join(toks[i:i + size])
+            if gram in _BLOG_EXTRA_ALIASES:
+                gram = _BLOG_EXTRA_ALIASES[gram]
+            if len(gram) < 3:
+                continue
+            form = gram if gram in forms else squashed.get(_squash(gram)) \
+                if len(_squash(gram)) >= 5 else None
+            if not form:
+                continue
+            found[form] = forms[form]
+            used[i:i + size] = [True] * size
+    for word in set(re.findall(r"\b[A-Z]{2}\b", q)) & set(_SHORT_FIRMS):
+        form = _SHORT_FIRMS[word]
+        if form in forms:
+            found[form] = forms[form]
+    return found
+
+
+def _years_in(query: str) -> list[str]:
+    return sorted({f"20{a}-{b}" for a, b in _YEAR_RE.findall((query or "").lower())
+                   if int(b) == (int(a) + 1) % 100})
+
+
+def _label_names(names: set[str]) -> str:
+    # the shortest spelling reads best ("DE Shaw" over "DE Shaw India Pvt. Ltd.")
+    return min(names, key=lambda s: (len(s), s))
+
+
+def blog_filters(query: str) -> list[tuple[str, dict, str]]:
+    """(name, chroma clause, label) for what the query states, most important
+    first: company, then year, then internship/placement."""
+    q = (query or "").lower()
+    out: list[tuple[str, dict, str]] = []
+    found = blog_companies_in_query(query)
+    if found:
+        names = sorted(set().union(*found.values()))
+        out.append(("company", {"company": {"$in": names}},
+                    " / ".join(_label_names(v) for v in found.values())))
+    years = _years_in(query)
+    if years:
+        out.append(("year", {"year": {"$in": years}}, ", ".join(years)))
+    intern = re.search(r"\bintern(?:ship)?s?\b", q)
+    place = re.search(r"\bplacements?\b|\bplaced\b|\bfull[- ]time\b", q)
+    if bool(intern) != bool(place):
+        t = "internship" if intern else "placement"
+        out.append(("type", {"domain": t}, t))
+    return out
+
+
+def policy_filters(query: str) -> list[tuple[str, dict, str]]:
+    """Season filter, only when the query names an academic year."""
+    years = _years_in(query)
+    return [("season", {"season": {"$in": years}}, ", ".join(years))] if years else []
+
+
+def query_filters(key: str, query: str) -> list[tuple[str, dict, str]]:
+    if not METADATA_FILTERS_ENABLED:
+        return []
+    if key == "blogs":
+        return blog_filters(query)
+    if key == "policies":
+        return policy_filters(query)
+    return []
+
+
+def filtered_search_rows(key: str, query: str, k: int | None = None
+                         ) -> tuple[list[dict], list[tuple[str, str]], list[tuple[str, str]]]:
+    """search_rows() with the filters the query states: (rows, applied, dropped).
+
+    All filters are tried first; while fewer than FILTER_MIN_ROWS chunks come
+    back, the least important remaining filter is dropped, ending at the plain
+    unfiltered search. applied / dropped are (filter name, label) pairs."""
+    filters = query_filters(key, query)
+    if not filters:
+        return search_rows(key, query, k), [], []
+    need = min(FILTER_MIN_ROWS, k) if k else FILTER_MIN_ROWS
+    for n_kept in range(len(filters), 0, -1):
+        rows = search_rows(key, query, k, _and([c for _, c, _ in filters[:n_kept]]))
+        if len(rows) >= need:
+            return (rows, [(a, l) for a, _, l in filters[:n_kept]],
+                    [(a, l) for a, _, l in filters[n_kept:]])
+    return search_rows(key, query, k), [], [(a, l) for a, _, l in filters]
+
+
+def _query_filter_note(key: str, applied: list[tuple[str, str]],
+                       dropped: list[tuple[str, str]]) -> str:
+    parts = []
+    if applied:
+        what = "; ".join(f"{a} = {l}" for a, l in applied)
+        parts.append(f"FILTERED: only '{key}' passages with {what} are shown.")
+        if any(a == "company" for a, _ in applied):
+            parts.append("Every passage below is about the company named. If they do not "
+                         "state what was asked, say the posts do not say; never fill the gap "
+                         "with other companies or general knowledge.")
+    if dropped:
+        what = "; ".join(f"{a} = {l}" for a, l in dropped)
+        parts.append(f"FILTER RELAXED: too few passages matched {what}, so that filter was "
+                     f"dropped. Check each passage's own company/year/season before using "
+                     f"it, and say when the material is not about what was asked.")
+    return " ".join(parts)

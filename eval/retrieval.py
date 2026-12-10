@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 
-from careergpt.store import search_rows
+from careergpt.store import filtered_search_rows
 
 
 def _field_ok(pattern, value) -> bool:
@@ -44,9 +44,11 @@ def retrieve(key: str, query: str, k: int | None = None) -> list[tuple[str, dict
 
     One retrieval path for agent and eval, so the free recall@k gate measures
     exactly what the model sees — including the hybrid channel when
-    HYBRID_ENABLED=1.
+    HYBRID_ENABLED=1 and the query-derived blog/policy filters
+    (store.filtered_search_rows, METADATA_FILTERS_ENABLED=1).
     """
-    return [(r["id"], r["metadata"], r["document"]) for r in search_rows(key, query, k)]
+    rows, _applied, _dropped = filtered_search_rows(key, query, k)
+    return [(r["id"], r["metadata"], r["document"]) for r in rows]
 
 
 def score_retrieval(q: dict, k: int | None = None, cache: dict | None = None) -> dict | None:

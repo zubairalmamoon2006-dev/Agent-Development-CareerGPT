@@ -66,7 +66,9 @@ def test_hybrid_matches_vector_format_and_killswitch():
 
     for out in (vector, hybrid):
         assert "source=" in out and "similarity=" in out
-        assert out.startswith("[1]")
+        # a FILTERED note line may precede the passages (FIXES_LOG #14)
+        body = out.split("\n\n", 1)[1] if out.startswith("FILTER") else out
+        assert body.startswith("[1]")
     # same corpus, same k -> same number of result blocks from either path
     assert vector.count("] source=") == hybrid.count("] source=") > 0
     # constrained fusion: the SET is always exactly vector's top-k, so recall@k

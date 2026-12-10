@@ -103,6 +103,14 @@ ADAPTIVE_POOL_K = int(os.getenv("ADAPTIVE_POOL_K", "20"))
 RECENCY_COLLECTIONS = frozenset(
     c.strip() for c in os.getenv("RECENCY_COLLECTIONS", "policies").split(",") if c.strip())
 LATEST_BOOST = float(os.getenv("LATEST_BOOST", "0.05"))
+# Query-derived metadata filters (2026-12-10, FIXES_LOG #14). Blogs: a named
+# company, an academic year ("2024-25") and internship/placement become a Chroma
+# `where`; policies: a named academic year becomes a `season` filter (else the
+# LATEST_BOOST above applies as before). If a filtered search returns fewer than
+# FILTER_MIN_ROWS chunks, filters are dropped least important first (type, year,
+# then company) down to the plain unfiltered search. "0" turns it all off.
+METADATA_FILTERS_ENABLED = os.getenv("METADATA_FILTERS_ENABLED", "1").strip().lower() in ("1", "true", "yes")
+FILTER_MIN_ROWS = int(os.getenv("FILTER_MIN_ROWS", "3"))
 # Hybrid search: a BM25 keyword channel that REORDERS the vector channel's own
 # top-k (RRF). The returned set is always vector's top-k, so recall@k cannot
 # change — only the order. "0" = pure vector (the pre-hybrid behaviour), "1" =

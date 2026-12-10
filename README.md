@@ -68,6 +68,8 @@ cd frontend; npm i; npm run dev # terminal 2 → http://localhost:5173
 | `TOP_K_RESUMES` / `TOP_K_BLOGS` | `10` / `10` | Fixed chunks per resume / blog search (any collection can be overridden the same way: `TOP_K_POLICIES`, `TOP_K_BOOKLETS`, default `TOP_K`) |
 | `ADAPTIVE_K_ENABLED` | `1` | `1` = pick the chunk count per query (`careergpt/adaptive_k.py`); `0` = the fixed `TOP_K_*` values above |
 | `ADAPTIVE_POOL_K` | `20` | Adaptive k: size of the vector pool whose score drop-off decides the count |
+| `METADATA_FILTERS_ENABLED` | `1` | Blogs: a named company, year (`2024-25`) or internship/placement becomes a metadata filter; policies: a named year filters on `season`. `0` = off |
+| `FILTER_MIN_ROWS` | `3` | A filter leaving fewer chunks than this is dropped (type, then year, then company), down to the unfiltered search |
 | `LIST_POOL_K` | `100` | List mode of `search_placement_blogs` (`list_all=true`, for "which firms ..." questions): blog chunks searched before de-duplicating by company |
 | `LIST_MAX_COMPANIES` | `25` | List mode: most distinct companies returned (best chunk each) |
 | `LIST_SNIPPET_CHARS` | `450` | List mode: characters of each company's chunk shown to the model |
@@ -628,6 +630,7 @@ Full detail lives in [`eval/README.md`](eval/README.md). Summary:
 | 2026-12-08 | Blog list mode + per-entity grounding check | 55/70, faithfulness 0.97 |
 | 2026-12-08 | Multi-tool scoring fix (labels, judge context cap) | `multi_part` 8/10 |
 | 2026-12-09 | Adaptive chunk count (`ADAPTIVE_K_ENABLED`) | gate recall 0.825 → 0.875, +28% tool chars; agent eval pending |
+| 2026-12-10 | Blog company/year/type and policy season filters (`METADATA_FILTERS_ENABLED`) | gate recall/MRR unchanged; named-firm purity 0 → 1.00 on HRT, JP Morgan, EY (0.33) |
 
 **Process rule:** *one prompt/tool change → one eval run → one decision-log entry.*
 Prompts freeze after Phase 2.5.
