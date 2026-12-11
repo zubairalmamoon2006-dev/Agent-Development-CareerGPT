@@ -7,17 +7,25 @@ a faithfulness-judged evaluation harness, and a FastAPI + React web UI.
 
 **Status:** Phase 2.5 prompt freeze (`eval-freeze-v1`) · **52/63 = 82.5%** on the
 frozen eval · faithfulness **0.949** · **0** memory-flagged answers.
-Since the freeze (2026-12-07 → 12-09) the retrieval layer was rebuilt — BGE-base
-embeddings, abbreviation expansion, list and eligibility modes, filtered resume
-search, adaptive chunk count — see [Retrieval pipeline](#retrieval-pipeline).
-Latest full run (2026-12-08): **55/70 = 79%**, routing 67/70, faithfulness **0.97**.
-86/86 offline tests.
+Since the freeze (2026-12-07 → 12-10) the retrieval layer was rebuilt — BGE-base
+embeddings with hybrid BM25, abbreviation expansion, list / eligibility / stipend
+modes, filtered resume search, adaptive chunk count, newest-policy preference and
+metadata filters on blogs and policies — see [Retrieval pipeline](#retrieval-pipeline).
+Latest full run (2026-12-08): **55/70 = 79%**, routing 67/70, faithfulness **0.97**
+(the changes after 12-08 have only been checked on the free retrieval gate).
+101/101 offline tests.
+
+**Companion docs:** [`FIXES_LOG.md`](FIXES_LOG.md) — every answer fix (problem,
+root cause, fix, evidence, status) · [`METADATA_FILTERS.md`](METADATA_FILTERS.md) —
+every metadata filter, by collection · [`eval/README.md`](eval/README.md) — eval
+schema and full decision log.
 
 ---
 
 ## Table of contents
 
 - [Quick start](#quick-start)
+- [Setting up on a new machine](#setting-up-on-a-new-machine)
 - [Architecture](#architecture)
 - [The five tools](#the-five-tools)
 - [Retrieval pipeline](#retrieval-pipeline)
@@ -42,7 +50,7 @@ pip install -r requirements.txt
 cp .env.example .env            # add your GOOGLE_API_KEY
 python rebuild_resumes.py       # rebuild the resumes collection from E:\Resume
 python run_cli.py               # chat in the terminal
-pytest tests                    # 86 offline tests, no API key needed
+pytest tests                    # 101 offline tests, no API key needed
 ```
 
 Run the web UI (two terminals):
@@ -54,6 +62,37 @@ cd frontend; npm i; npm run dev # terminal 2 → http://localhost:5173
 
 > **`.env` is gitignored and must never be committed.** It holds `GOOGLE_API_KEY`.
 > `.env.example` documents every setting with placeholder values.
+
+### Setting up on a new machine
+
+The ChromaDB index is **not in git** (`chroma_db*/` is gitignored), so a fresh
+clone has no data. To run CareerGPT somewhere else:
+
+1. **Clone the repo** and `pip install -r requirements.txt`.
+2. **Get `chroma_db_bge/`** (about 322 MB zipped) from someone who has it, and
+   **unzip it into the repo root** so the path is `<repo>/chroma_db_bge/`
+   (it contains `chroma.sqlite3` plus four UUID-named folders). It holds all four
+   collections: blogs 28,539 · resumes 8,013 · booklets 2,669 · policies 273.
+   `chroma_db/` (old MiniLM index) and `chroma_db_bge_pre_rechunk/` (backup) are
+   not needed.
+3. **Create your own `.env`** — never copy someone else's, it holds their API key.
+   Start from `.env.example` and put in your own Gemini key:
+
+   ```
+   GOOGLE_API_KEY=<your own key>
+   EMBED_MODEL=BAAI/bge-base-en-v1.5
+   CHROMA_DIR=./chroma_db_bge
+   TOP_K=5
+   HYBRID_ENABLED=1
+   ```
+
+   `HYBRID_ENABLED=1` matters: the code's built-in default is `0`, and every eval
+   number since 2026-12-08 was measured with it on.
+4. **First run** downloads the BGE model (about 440 MB) from Hugging Face
+   automatically.
+5. Check it: `python -c "from careergpt.store import get_collection; print(get_collection('blogs').count())"`
+   should print 28539, then `python run_cli.py`. The `/health` endpoint of
+   `server.py` also shows the collection counts.
 
 ### Environment variables
 
@@ -68,6 +107,8 @@ cd frontend; npm i; npm run dev # terminal 2 → http://localhost:5173
 | `TOP_K_RESUMES` / `TOP_K_BLOGS` | `10` / `10` | Fixed chunks per resume / blog search (any collection can be overridden the same way: `TOP_K_POLICIES`, `TOP_K_BOOKLETS`, default `TOP_K`) |
 | `ADAPTIVE_K_ENABLED` | `1` | `1` = pick the chunk count per query (`careergpt/adaptive_k.py`); `0` = the fixed `TOP_K_*` values above |
 | `ADAPTIVE_POOL_K` | `20` | Adaptive k: size of the vector pool whose score drop-off decides the count |
+| `LATEST_BOOST` | `0.05` | Added to the score of `is_latest=True` chunks before the top k is kept, so the newest policy version wins; `0` = off |
+| `RECENCY_COLLECTIONS` | `policies` | Collections that get the newest-version boost (comma-separated) |
 | `METADATA_FILTERS_ENABLED` | `1` | Blogs: a named company, year (`2024-25`) or internship/placement becomes a metadata filter; policies: a named year filters on `season`. `0` = off |
 | `FILTER_MIN_ROWS` | `3` | A filter leaving fewer chunks than this is dropped (type, then year, then company), down to the unfiltered search |
 | `LIST_POOL_K` | `100` | List mode of `search_placement_blogs` (`list_all=true`, for "which firms ..." questions): blog chunks searched before de-duplicating by company |
@@ -137,10 +178,10 @@ durable guard against an infinite nudge → tool → answer → nudge loop.
 
 | Tool | Collection | Used for |
 | --- | --- | --- |
-| `search_placement_blogs` | `blogs` | Companies visiting campus, roles, JDs, recruitment timelines, shortlists, stipends. Extra args: `list_all` + `domain` for "which firms …" lists, `eligible_minor` (+ `year`) for "which companies accept a CS / DS minor?" |
+| `search_placement_blogs` | `blogs` | Companies visiting campus, roles, JDs, recruitment timelines, shortlists, stipends. Extra args: `list_all` + `domain` for "which firms …" lists, `eligible_minor` (+ `year`) for "which companies accept a CS / DS minor?", `rank_by_stipend` (+ `min_stipend_inr`, `top_n`) for "highest stipends" questions. A named company, year or internship/placement filters the search |
 | `search_career_booklets` | `booklets` | Preparation guidance, skills, resume tips, interview advice, higher-studies |
 | `search_resume_patterns` | `resumes` | Anonymized project / POR / skill patterns. Year, internship/placement and domain words in the query become filters; a named company switches to company mode |
-| `search_institute_policies` | `policies` | Rules, registration, eligibility, **official season timelines and deadlines** |
+| `search_institute_policies` | `policies` | Rules, registration, eligibility, **official season timelines and deadlines**. Newest season preferred; a named year filters by `season` |
 | `load_user_resume` | — | Loads the student's uploaded resume; takes no arguments |
 
 **Routing discipline:** for OFFICIAL season dates and deadline schedules the agent is
@@ -208,7 +249,57 @@ pass), parses free-text minor names (`C-MInDS or CSE minor`, `minor in Data
 Science`, …) into CS / DS / SysCon / IEOR / Robotics / Physics, and returns the
 **complete** list of companies grouped as Quant / Software, AI/ML & data / Other.
 It can be narrowed by `domain` and `year`. The question that motivated it got 2
-companies from list mode; the scan finds about 40 internship firms.
+companies from list mode; the scan finds 40 internship firms (43 overall).
+
+### Stipend ranking mode (`rank_by_stipend`, `c39bba3`)
+
+"Highest stipends above 1 lakh" cannot be answered by top-k similarity: numbers
+don't rank semantically and foreign-currency stipends aren't comparable.
+`careergpt/stipends.py` scans the `stipend` field of every internship post,
+converts USD, EUR, HKD and other currencies to **INR a month** (rates hardcoded,
+early Dec 2026), ranks companies by their highest offer, and flags figures over
+₹10L a month as `CHECK`. Narrow with `min_stipend_inr` and `year`; `top_n` sets
+how many companies come back (default 50). 131 companies (334 offers) are at or
+above ₹1L a month; top: HRT, Tower, Da Vinci, Jane Street, Citadel. Internship
+posts only — placement CTC is not covered yet.
+
+### Metadata filters on blogs and policies (`b972e8f`, 2026-12-10)
+
+`store.filtered_search_rows` turns what the question states into a Chroma `where`
+(`METADATA_FILTERS_ENABLED=1`):
+
+- **Blogs:** a named **company** (matched against every spelling of `company` in
+  the blog metadata — "DE Shaw" also matches "D.E. Shaw", with abbreviations such
+  as Amex, GS, HRT, JP Morgan; guards stop ordinary words and post titles like
+  "Placements 2023-24" counting as companies), then **year** (`2024-25`), then
+  **internship/placement**.
+- **Policies:** `season` only when the question names a year.
+- **Fallback:** if fewer than `FILTER_MIN_ROWS` (3) chunks match, filters are
+  dropped least important first (type, year, company), down to the plain search,
+  so recall can never fall below the unfiltered behaviour. The tool output starts
+  with a `FILTERED:` or `FILTER RELAXED:` line, and with a company filter on the
+  model is told not to fill gaps with other firms.
+- **Effect:** on 22 company questions the share of returned blog chunks about the
+  named firm went **0.91 → 1.00** (HRT 0 → 1.00, JP Morgan 0 → 1.00, EY 0.33 → 1.00);
+  collection-gate recall and MRR unchanged in all four collections.
+- Booklets have no metadata filters. List, eligibility and stipend modes keep
+  their own logic. Full map of every filter: [`METADATA_FILTERS.md`](METADATA_FILTERS.md).
+
+### Newest policy version first (`c462356`)
+
+The policies collection holds about 15 yearly copies of the same notices, and
+older, shorter chunks often scored higher — a C-MInDS minor question was answered
+with the 2022-23 rule. Now, when no year is named:
+
+- the policies vector pool is widened to max(3k, 20) and `LATEST_BOOST` (0.05) is
+  added to `is_latest=True` rows before the top k is kept (the reported
+  similarity stays raw cosine);
+- every policy chunk is shown with `season=… latest=yes/no`;
+- a prompt rule tells the model to follow the newest season when seasons
+  disagree, name its year, and call older rules superseded.
+
+The C-MInDS query now returns four 2026-27 resume-guideline chunks (before: none);
+policies gate recall 0.900 → 0.933, MRR 0.825 → 0.851.
 
 ### Resume search (`search_resume_patterns`)
 
@@ -614,7 +705,8 @@ grew to 42 labeled on 2026-12-07 when 7 abbreviation questions were added —
 
 ## Decision log
 
-Full detail lives in [`eval/README.md`](eval/README.md). Summary:
+Full detail lives in [`eval/README.md`](eval/README.md); every answer fix is in
+[`FIXES_LOG.md`](FIXES_LOG.md) (append one entry per fix). Summary:
 
 | Date | Change | Result |
 | --- | --- | --- |
@@ -630,6 +722,8 @@ Full detail lives in [`eval/README.md`](eval/README.md). Summary:
 | 2026-12-08 | Blog list mode + per-entity grounding check | 55/70, faithfulness 0.97 |
 | 2026-12-08 | Multi-tool scoring fix (labels, judge context cap) | `multi_part` 8/10 |
 | 2026-12-09 | Adaptive chunk count (`ADAPTIVE_K_ENABLED`) | gate recall 0.825 → 0.875, +28% tool chars; agent eval pending |
+| 2026-12-09 | Newest policy version boost + season tags + prompt rule (FIXES_LOG #12) | policies gate recall 0.900 → 0.933, MRR 0.825 → 0.851 |
+| 2026-12-09 | Stipend ranking mode (FIXES_LOG #13) | 131 companies ≥ ₹1L/month ranked |
 | 2026-12-10 | Blog company/year/type and policy season filters (`METADATA_FILTERS_ENABLED`) | gate recall/MRR unchanged; named-firm purity 0 → 1.00 on HRT, JP Morgan, EY (0.33) |
 
 **Process rule:** *one prompt/tool change → one eval run → one decision-log entry.*
@@ -644,12 +738,16 @@ Prompts freeze after Phase 2.5.
 | Item | Detail |
 | --- | --- |
 | `resumes` recall is still lowest | 0.733 on the 30-question gate with adaptive k (0.367 on MiniLM); filters and company mode help named-company and year questions |
-| Policies regressed on BGE | Gate recall 0.933 (MiniLM) → 0.833 (BGE fixed k), 0.900 with adaptive k |
-| Old policy versions outrank current ones | The policies collection holds many yearly versions of the same guidelines; older seasons can outrank 2026-27 and search output does not show the season. Not fixed yet |
-| Adaptive k not agent-evaluated | Only the retrieval gate and a replay of logged searches have been run |
+| Policies regressed on BGE | Gate recall 0.933 (MiniLM) → 0.833 (BGE fixed k), back to 0.933 with adaptive k + newest-version boost |
+| No full agent eval since 2026-12-08 | Adaptive k, newest-policy boost, stipend mode and metadata filters are checked on the free retrieval gate only |
+| "Goldman" alone is not a company filter | Its first word appears in booklet headings, so a guard skips it; "Goldman Sachs" and "GS" work. Fix proposed, not applied |
+| No resume loaded → no fallback | `project_por_04`: the agent stops after `load_user_resume` returns "none" instead of using `search_resume_patterns` |
+| Bare PDF path in a message | Not read as an upload; use `/resume <path>` in the CLI |
+| Company names not normalised | Eligibility and stipend lists can show one firm under two spellings |
+| Placement CTC ranking | Stipend mode covers internship posts only |
+| No C-MInDS course list | No collection lists the C-MInDS basket courses |
 | `multi_part` shortlisting month | "When does shortlisting begin?" gets no month: no source states it directly |
 | Group C term audit | Risks false failures when a refusal helpfully names a real company |
-| `project_por_04` routing | Agent calls `load_user_resume`, gets "none", stops instead of falling back to `search_resume_patterns`. Fix: prompt rule to still answer from the repository. |
 | `multi_part_05` routing | `internship timeline` now attracts `search_institute_policies` instead of `search_placement_blogs` — arguably the better tool, but it misses the annotation. |
 | Routing ceiling | 61/63 in two consecutive runs **with different failures each time** — 63/63 is noise, not a fixable defect. |
 | Source-label casing | Cosmetic |
@@ -671,6 +769,7 @@ careergpt/
 │   ├── chunking.py          # split chunks longer than the model's token window
 │   ├── adaptive_k.py        # per-query chunk count
 │   ├── eligibility.py       # "Open For" minor scan (eligibility mode)
+│   ├── stipends.py          # stipend scan, INR conversion, ranking
 │   └── tools.py             # 5 tools (docstrings = routing logic)
 ├── eval/
 │   ├── README.md            # question schema, gold labels, DECISION LOG
@@ -686,7 +785,9 @@ careergpt/
 │   ├── bge_gate_report.md   # embedding-model A/B write-up
 │   └── results/             # gitignored run outputs
 ├── frontend/                # React + Vite + Tailwind web UI
-├── tests/                   # 86 tests (offline, no API key)
+├── tests/                   # 101 tests (offline, no API key)
+├── FIXES_LOG.md             # every answer fix: problem, cause, fix, evidence, status
+├── METADATA_FILTERS.md      # every metadata filter by collection + what to share
 ├── server.py                # Phase 3 FastAPI backend
 ├── trace_server.py          # server.py + JSONL tracing of tools and chunks
 ├── run_cli.py               # terminal chat
