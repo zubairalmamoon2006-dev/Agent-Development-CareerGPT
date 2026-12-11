@@ -1,0 +1,121 @@
+# Metadata filtering in CareerGPT
+
+Updated 2026-12-11. This file lists every place where CareerGPT narrows or ranks search results using the metadata stored on each chunk, rather than text similarity alone. It also says which ChromaDB folder to share so the code runs.
+
+## Summary by collection
+
+| Collection | Chunks | Metadata filters | Where in code |
+|---|---|---|---|
+| `resumes` | 8,013 | Company mode, plus year, internship/placement, domain and entry-type filters | `store.search_resumes` |
+| `blogs` | 28,539 | Company, year and internship/placement filters (new, #14); a type filter in list mode; full scans for minor eligibility and stipend ranking | `store.filtered_search_rows`, `store.search_companies`, `eligibility.py`, `stipends.py` |
+| `policies` | 273 | Season filter when a year is named (new, #14); otherwise a boost for the newest version; season and "latest" tags in the output | `store.filtered_search_rows`, `store._vector_topk`, `store._version_tag` |
+| `booklets` | 2,669 | None: plain search (vector + BM25 hybrid) | `store.search` |
+
+"Filter" here means a ChromaDB `where` clause, or a scan over the metadata, decided from what the student's question says. The model never sets these filters itself; code reads them from the query. The one exception is the blog tool's parameters (`list_all`, `domain`, `eligible_minor`, `year`, `rank_by_stipend`), which the model sets when it calls the tool.
+
+---
+
+## 1. Resumes (`search_resume_patterns`)
+
+Metadata used: `company`, `recruitment_cycle` (year), `recruitment_type` (internship/placement), `repository_domain`, `entry_type`, `resume_id`.
+
+### 1a. Ranked filters (year, type, domain, entry type)
+- **Year:** "2025-26" in the question becomes `recruitment_cycle in [2025-26]`.
+- **Internship or placement:** "intern"/"internship" or "placement"/"placed"/"full-time" becomes `recruitment_type`. If the question says both, no type filter is used.
+- **Domain:** words map to `repository_domain`. For example, "analytics / data science" maps to Analytics, "software / SDE / developer" to Software, "quant / trading" to Quant, "consulting" to Consult and Strategy. There are also mappings for Finance, Core, Product Management, FMCG and Design.
+- **Entry type:** "projects" matches project/research/hackathon entries; "POR" matches positions of responsibility; "skills" matches skills.
+- **Ranking, not hard cutting:** chunks matching every filter come first. Then the least important filter is dropped, one at a time (entry type, then domain, then type, then year), to fill the remaining slots. Chunks that only partly match are tagged `match=PARTIAL (other year: 2024-25)` etc. The model is told to put them last, under their own label.
+
+### 1b. Company mode
+- If the question names a company found in the resume metadata ("projects for an Amex internship"), results come only from that company's resumes (`company in [...]`). Abbreviations such as Amex, GS and McK are expanded first.
+- Results are grouped by `repository_domain`, one block per domain the company hires into (for example Analytics AND Software for Amex). Each domain gets 2 to 5 passages depending on how many resumes it has, with at most 2 from any one resume. Near-duplicate re-uploads are removed.
+- Each block header shows how many internship and placement resumes the domain has, and from which years. The year, type and domain filters from 1a still apply inside each block.
+
+FIXES_LOG #8, plus the resume filter work of 2026-12-08.
+
+---
+
+## 2. Blogs (`search_placement_blogs`)
+
+Metadata used: `company`, `year` (2023-24, 2024-25, 2025-26), `domain` (internship or placement), `open_for`, `stipend`.
+
+### 2a. Company, year and type filters on normal search (new, FIXES_LOG #14)
+- **Company:** if the question names a firm, only that firm's posts are searched. The name is matched against every spelling of `company` in the blog metadata. For example, "DE Shaw" also matches "D.E. Shaw", "D.E.Shaw" and "DE Shaw India Pvt. Ltd.", and "Citadel" matches "Citadel Securities". Abbreviations are expanded: Amex, GS, BofA, BCG, HRT, JP Morgan / JPM, and "EY" when written in capitals. Guards stop ordinary words and post titles from counting as companies, for example "prepare for", "Placements 2023-24", "Bombay" and "strategy".
+- **Year:** "2024-25" in the question becomes `year in [2024-25]`.
+- **Internship or placement:** becomes `domain = internship` or `domain = placement`. If both are mentioned, no type filter is used.
+- **Fallback:** if a filtered search returns fewer than 3 chunks (`FILTER_MIN_ROWS`), filters are dropped least important first (type, then year, then company), ending at the plain unfiltered search. Recall can therefore never fall below the old behaviour.
+- **What the model sees:** a first line such as `FILTERED: only 'blogs' passages with company = Jane Street; year = 2024-25 are shown.` When a company filter is on, the model is also told not to fill gaps with other firms. If filters were dropped, it sees `FILTER RELAXED: ...` and is told to check each passage's company and year.
+- **Effect:** on 22 company questions, the share of returned chunks about the named firm went from 0.91 to 1.00 (HRT 0 to 1.00, JP Morgan 0 to 1.00, EY 0.33 to 1.00). Collection-gate recall and MRR were unchanged for all four collections.
+
+### 2b. List mode type filter (`list_all=True`)
+- For "which firms offer ...?" questions, the tool searches 100 chunks and keeps the best chunk per company (up to 25). The model's `domain` parameter ("internship" or "placement") becomes a `where` filter on `domain`. List mode does not use the 2a filters.
+
+### 2c. Minor eligibility scan (`eligible_minor`)
+- Scans the `open_for` field of every IAF/JAF post (no semantic search) to list every company that admits a CS or DS (C-MInDS) minor, or another minor. Can be narrowed by `domain` and `year`. Results are grouped as Quant / Software, AI/ML & data / Other. FIXES_LOG #10.
+
+### 2d. Stipend ranking scan (`rank_by_stipend`)
+- Scans the `stipend` field of every internship post, converts foreign currencies to INR a month, and ranks companies by their highest offer. Can be narrowed by `year` and a minimum stipend (`min_stipend_inr`). Internship posts only. FIXES_LOG #13.
+
+---
+
+## 3. Policies (`search_institute_policies`)
+
+Metadata used: `season` (2021-22 to 2026-27), `is_latest`.
+
+### 3a. Season filter when a year is named (new, FIXES_LOG #14)
+- "2023-24" in the question becomes `season in [2023-24]`. The same fallback as blogs applies: fewer than 3 chunks and the filter is dropped.
+
+### 3b. Newest-version boost when no year is named (FIXES_LOG #12)
+- Policies hold about 15 yearly copies of the same notices. Search looks at a wider pool (20 chunks or 3 times k), adds 0.05 to the score of chunks with `is_latest=True`, then keeps the top k. The `similarity` shown stays the raw cosine. Controlled by `LATEST_BOOST` (0 = off) and `RECENCY_COLLECTIONS`.
+
+### 3c. Version tags in the output
+- Each policy chunk is shown with `season=2026-27 latest=yes/no`, and the prompt tells the model to follow the newest season when seasons disagree.
+
+---
+
+## 4. Booklets (`search_career_booklets`)
+
+No metadata filters. Booklets use vector search with the BM25 keyword reorder (hybrid) and adaptive k, like every collection.
+
+---
+
+## Settings (`.env`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `METADATA_FILTERS_ENABLED` | `1` | Blog company/year/type and policy season filters (2a, 3a). `0` turns them off. |
+| `FILTER_MIN_ROWS` | `3` | Fewest chunks a filtered search may return before a filter is dropped. |
+| `LATEST_BOOST` | `0.05` | Newest-version boost for policies (3b). `0` turns it off. |
+| `RECENCY_COLLECTIONS` | `policies` | Collections that get the newest-version boost. |
+| `LIST_POOL_K` / `LIST_MAX_COMPANIES` | `100` / `25` | Blog list mode pool and company cap (2b). |
+
+The resume filters (1a, 1b) and the eligibility and stipend scans (2c, 2d) have no on/off switch.
+
+## Known gaps
+- A firm's first word on its own is ignored as a company name if it appears in 3 or more booklet or policy chunks. This is meant to catch plain words like "Bombay", but it also catches "Goldman": the Placement Blue Book has 8 chunks headed "Goldman Sachs - campus placement at IIT Bombay". So "Goldman" alone does not filter, while "Goldman Sachs" and "GS" do. A fix is proposed but not applied.
+- The full agent eval (routing, faithfulness) has not been re-run since the #14 filters.
+
+---
+
+## What to share besides the repo
+
+The ChromaDB index is not in git (`.gitignore` excludes `chroma_db*/`). Share this folder from the repo root:
+
+- **`chroma_db_bge/`** (about 322 MB). This is the default database the code opens (`CHROMA_DIR=./chroma_db_bge`, BGE-base embeddings). It holds all four collections: `careergpt_blogs` (28,539), `careergpt_resumes` (8,013), `careergpt_booklets` (2,669) and `careergpt_policies` (273).
+
+Zip the whole folder, including `chroma.sqlite3` and the four UUID-named subfolders. The friend unzips it into the repo root so the path is `<repo>/chroma_db_bge/`.
+
+You do **not** need to share:
+- `chroma_db/`: the old MiniLM index, used only to roll back.
+- `chroma_db_bge_pre_rechunk/`: a backup taken before re-chunking.
+
+`.env` is also not in git, and it holds your API key, so **don't send your `.env`**. The friend makes their own with their own Gemini key and these lines:
+
+```
+EMBED_MODEL=BAAI/bge-base-en-v1.5
+CHROMA_DIR=./chroma_db_bge
+TOP_K=5
+HYBRID_ENABLED=1
+```
+
+`HYBRID_ENABLED=1` matters: the code's built-in default is `0`, and every eval number above was measured with it on. The first run downloads the BGE model (about 440 MB) from Hugging Face automatically.
