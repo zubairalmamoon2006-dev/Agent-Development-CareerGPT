@@ -18,7 +18,8 @@ interface ChatAreaProps {
   selectedTopic?: string;
 }
 
-const API_BASE = 'http://localhost:8000';
+// Set VITE_API_URL at build time (e.g. in Vercel) to use a deployed backend.
+const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
 // One session per browser tab, persisted so follow-ups keep context
 // (same idea as the CLI's thread_id — restart the tab for a fresh session).

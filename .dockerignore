@@ -1,0 +1,7 @@
+# Only what the Dockerfile copies; keeps .env and the local index out of the build.
+*
+!requirements.txt
+!constraints.txt
+!server.py
+!careergpt
+**/__pycache__

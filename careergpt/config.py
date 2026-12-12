@@ -143,3 +143,16 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 TOOL_LOG_PATH = _resolve(os.getenv("TOOL_LOG_PATH", "./logs/tool_calls.jsonl"))
 # Hard cap on resume text injected into the prompt (context + cost guard).
 MAX_RESUME_CHARS = int(os.getenv("MAX_RESUME_CHARS", "8000"))
+# --- deployment (README "Deploying") ---------------------------------------- #
+# Private Hugging Face dataset holding the zipped index. Only used when
+# CHROMA_DIR has no index (careergpt/bootstrap.py); HF_TOKEN is read there.
+HF_DATASET_REPO = os.getenv("HF_DATASET_REPO", "").strip()
+HF_DATASET_FILE = os.getenv("HF_DATASET_FILE", "chroma_db_bge.zip").strip()
+# Browser origins allowed to call the API, on top of the local Vite ones:
+# comma-separated, e.g. "https://careergpt.vercel.app". The regex (full match) is
+# for Vercel preview URLs, which change with every deployment.
+CORS_ORIGINS = [
+    "http://localhost:5173", "http://127.0.0.1:5173",
+    "http://localhost:4173", "http://127.0.0.1:4173",
+] + [o.strip().rstrip("/") for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
+CORS_ORIGIN_REGEX = os.getenv("CORS_ORIGIN_REGEX", "").strip() or None

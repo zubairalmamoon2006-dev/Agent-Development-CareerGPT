@@ -13,7 +13,7 @@ modes, filtered resume search, adaptive chunk count, newest-policy preference an
 metadata filters on blogs and policies — see [Retrieval pipeline](#retrieval-pipeline).
 Latest full run (2026-12-08): **55/70 = 79%**, routing 67/70, faithfulness **0.97**
 (the changes after 12-08 have only been checked on the free retrieval gate).
-101/101 offline tests.
+101/107 offline tests.
 
 **Companion docs:** [`FIXES_LOG.md`](FIXES_LOG.md) — every answer fix (problem,
 root cause, fix, evidence, status) · [`METADATA_FILTERS.md`](METADATA_FILTERS.md) —
@@ -50,7 +50,7 @@ pip install -r requirements.txt
 cp .env.example .env            # add your GOOGLE_API_KEY
 python rebuild_resumes.py       # rebuild the resumes collection from E:\Resume
 python run_cli.py               # chat in the terminal
-pytest tests                    # 101 offline tests, no API key needed
+pytest tests                    # 107 offline tests, no API key needed
 ```
 
 Run the web UI (two terminals):
@@ -119,6 +119,12 @@ clone has no data. To run CareerGPT somewhere else:
 | `QUERY_PREFIX_ENABLED` | `0` | `1` = prepend the model's query instruction (BGE's "Represent this sentence…" prefix); `0` = plain query, which scored better for BGE. No effect on MiniLM |
 | `TOOL_LOG_PATH` | `./logs/tool_calls.jsonl` | Tool-call audit log |
 | `MAX_RESUME_CHARS` | `8000` | Hard cap on resume text injected into the prompt |
+| `HF_DATASET_REPO` | — | Private HF dataset holding the zipped index; used at startup only if `CHROMA_DIR` has no index |
+| `HF_DATASET_FILE` | `chroma_db_bge.zip` | File name of the zip in that dataset |
+| `HF_TOKEN` | — | Read token for that dataset |
+| `CORS_ORIGINS` | — | Extra browser origins allowed to call the API, comma-separated |
+| `CORS_ORIGIN_REGEX` | — | Same, as a regex (full match), for Vercel preview URLs |
+| `VITE_API_URL` (frontend) | `http://localhost:8000` | Backend URL, read when the frontend is **built** |
 
 ---
 
@@ -623,7 +629,7 @@ errors are pages long).
   `logs/trace/trace-YYYYMMDD.jsonl` (`--query "..."` traces one query without a server).
 - The client extracts PDF text once and sends it back with each message; the agent
   only ever sees it when asked for personalized advice (**resume gate**).
-- CORS allows the Vite dev origins on 5173 and 4173.
+- CORS allows the Vite dev origins on 5173 and 4173, plus `CORS_ORIGINS` / `CORS_ORIGIN_REGEX`.
 
 ### Frontend — `frontend/`
 
@@ -643,6 +649,67 @@ npm run dev      # http://localhost:5173
   state, passes it with each `/chat` message.
 - **Live tool-call display** — SSE `tool` events show which tools fired as they run.
 - Pages: `ChatArea`, `ChatSidebar`, `AboutPage`, `DataSourcesPage`.
+
+---
+
+## Deploying
+
+Backend: a Hugging Face Docker Space (port 7860). Frontend: Vercel. Hugging Face's
+[docs](https://huggingface.co/docs/hub/en/spaces-overview) say creating a Docker Space
+needs a paid plan (PRO) on a personal account, even on the free CPU hardware.
+The `Dockerfile` has nothing Space-specific beyond the port, so any container host works.
+
+Run from the repo root in PowerShell. The first block keeps caches off `C:`; repeat it
+in every new terminal. Replace `YOU` with your Hugging Face username.
+
+```powershell
+$env:HF_HOME = "E:\CareerGPT\.cache\hf"; $env:TEMP = "E:\CareerGPT\.cache\tmp"; $env:TMP = $env:TEMP
+New-Item -ItemType Directory -Force $env:HF_HOME, $env:TEMP | Out-Null
+```
+
+1. **Zip the index** (stop the server first):
+
+   ```powershell
+   python -c "import shutil; shutil.make_archive('E:/CareerGPT/chroma_db_bge', 'zip', '.', 'chroma_db_bge')"
+   ```
+
+2. **Upload it to a private dataset** (log in with a *write* token):
+
+   ```powershell
+   hf auth login
+   hf repo create YOU/careergpt-index --repo-type dataset --private
+   hf upload YOU/careergpt-index E:\CareerGPT\chroma_db_bge.zip chroma_db_bge.zip --repo-type dataset
+   ```
+
+3. **Create the Space.** It must be public, or the browser cannot call it:
+
+   ```powershell
+   hf repo create YOU/careergpt-api --repo-type space --space_sdk docker
+   ```
+
+   In the Space's Settings → Variables and secrets, add the secrets `GOOGLE_API_KEY`
+   and `HF_TOKEN` (a *read* token), and the variables
+   `HF_DATASET_REPO=YOU/careergpt-index` and `GEMINI_MODEL` (the one in your `.env`).
+
+4. **Push the backend to the Space.** Only the listed files go up, never `.env`:
+
+   ```powershell
+   hf upload YOU/careergpt-api . . --repo-type space --include Dockerfile .dockerignore requirements.txt constraints.txt server.py "careergpt/*.py"
+   hf upload YOU/careergpt-api deploy/hf_space/README.md README.md --repo-type space
+   ```
+
+   When it is running, `https://YOU-careergpt-api.hf.space/health` should show
+   blogs 28,539 · resumes 8,013 · booklets 2,669 · policies 273.
+
+5. **Frontend on Vercel:** import the GitHub repo, set **Root Directory** to `frontend`,
+   add `VITE_API_URL=https://YOU-careergpt-api.hf.space`, deploy. Changing the variable
+   later needs a redeploy.
+
+6. **Allow the Vercel site:** add the Space variable
+   `CORS_ORIGINS=https://your-app.vercel.app`; the Space restarts on its own.
+
+The API has no login: anyone with the URL can query it and use up the Gemini quota.
+The Space's disk is not persistent, so each cold start downloads the index again.
 
 ---
 
@@ -785,10 +852,13 @@ careergpt/
 │   ├── bge_gate_report.md   # embedding-model A/B write-up
 │   └── results/             # gitignored run outputs
 ├── frontend/                # React + Vite + Tailwind web UI
-├── tests/                   # 101 tests (offline, no API key)
+├── tests/                   # 107 tests (offline, no API key)
 ├── FIXES_LOG.md             # every answer fix: problem, cause, fix, evidence, status
 ├── METADATA_FILTERS.md      # every metadata filter by collection + what to share
 ├── server.py                # Phase 3 FastAPI backend
+├── Dockerfile               # backend image (port 7860), see Deploying
+├── constraints.txt          # package versions the image installs
+├── deploy/hf_space/         # README (config) for the Hugging Face Space
 ├── trace_server.py          # server.py + JSONL tracing of tools and chunks
 ├── run_cli.py               # terminal chat
 ├── ingest.py                # data-team export importer

@@ -23,20 +23,22 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from careergpt.agent import build_agent
+from careergpt.bootstrap import ensure_index
 from careergpt.middleware import _message_text, answer_sources, current_turn
 from careergpt.store import get_collection
-from careergpt.config import COLLECTIONS
+from careergpt.config import COLLECTIONS, CORS_ORIGIN_REGEX, CORS_ORIGINS
 
 app = FastAPI(title="CareerGPT API", version="0.3.0")
-# Vite dev server runs on 5173; allow it (and localhost variants) during dev.
+# Local Vite origins plus whatever CORS_ORIGINS / CORS_ORIGIN_REGEX add.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173",
-                   "http://localhost:4173", "http://127.0.0.1:4173"],
+    allow_origins=CORS_ORIGINS,
+    allow_origin_regex=CORS_ORIGIN_REGEX,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+ensure_index()  # deployments: fetch the Chroma index if it is not on disk
 agent = build_agent()  # one agent for the process; thread_id isolates sessions
 
 
