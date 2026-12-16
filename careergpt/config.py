@@ -45,6 +45,8 @@ COLLECTIONS = {
     # 2026-27 internship portal postings + company PDFs (one posting = several
     # section chunks sharing a doc_key). Searched by internships.py.
     "internship_companies": "careergpt_internship_companies",
+    # 2026-27 placement portal postings + company PDFs. Searched by placements.py.
+    "placement_companies": "careergpt_placement_companies",
 }
 
 CHROMA_DIR = _resolve(os.getenv("CHROMA_DIR", "./chroma_db_bge"))
@@ -95,6 +97,13 @@ LIST_SNIPPET_CHARS = int(os.getenv("LIST_SNIPPET_CHARS", "450"))
 INTERN_POOL_K = int(os.getenv("INTERN_POOL_K", "20"))
 INTERN_MAX_JOBS = int(os.getenv("INTERN_MAX_JOBS", "5"))
 INTERN_MAX_JOBS_COMPANY = int(os.getenv("INTERN_MAX_JOBS_COMPANY", "8"))
+# Placement postings (placements.py): same idea. One company can have 25 postings,
+# so those beyond PLACE_MAX_JOBS_COMPANY are named in one line each. List mode
+# leaves out CPI and deadline when it holds more than PLACE_LIST_FULL_MAX postings.
+PLACE_POOL_K = int(os.getenv("PLACE_POOL_K", "20"))
+PLACE_MAX_JOBS = int(os.getenv("PLACE_MAX_JOBS", "5"))
+PLACE_MAX_JOBS_COMPANY = int(os.getenv("PLACE_MAX_JOBS_COMPANY", "6"))
+PLACE_LIST_FULL_MAX = int(os.getenv("PLACE_LIST_FULL_MAX", "120"))
 
 
 def top_k_for(key: str) -> int:

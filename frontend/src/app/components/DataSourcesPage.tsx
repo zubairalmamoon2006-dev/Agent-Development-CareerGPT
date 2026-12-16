@@ -1,4 +1,4 @@
-import { Briefcase, FileText, Database, BookOpen, Users, FileCheck, RefreshCw } from 'lucide-react';
+import { Briefcase, Building2, FileText, Database, BookOpen, Users, FileCheck, RefreshCw } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
 
@@ -23,6 +23,13 @@ export function DataSourcesPage() {
       title: 'Internship Postings 2026-27',
       description:
         'Current-season internship postings from the placement portal and company documents: roles, stipends by program, CPI cutoffs, eligible departments, selection process and application deadlines.',
+      frequency: 'Updated as new postings open',
+    },
+    {
+      icon: Building2,
+      title: 'Placement Postings 2026-27',
+      description:
+        'Current-season full-time job postings from the placement portal and company documents: roles, CTC, locations, CPI cutoffs, eligible departments, selection process and application deadlines.',
       frequency: 'Updated as new postings open',
     },
     {

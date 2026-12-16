@@ -85,7 +85,7 @@ def test_gold_labels_are_well_formed():
     for q in load_questions(EVAL_DIR / "questions.jsonl"):
         for g in q.get("gold", []):
             assert g["collection"] in {"blogs", "booklets", "resumes", "policies",
-                                       "internship_companies"}, q["id"]
+                                       "internship_companies", "placement_companies"}, q["id"]
             assert g["match"], q["id"]
             for p in g["match"].values():
                 for pat in (p if isinstance(p, list) else [p]):

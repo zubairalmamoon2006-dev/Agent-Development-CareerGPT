@@ -99,7 +99,8 @@ TOOL2COL = {"search_placement_blogs": "blogs",
             "search_career_booklets": "booklets",
             "search_resume_patterns": "resumes",
             "search_institute_policies": "policies",
-            "search_internship_companies": "internship_companies"}
+            "search_internship_companies": "internship_companies",
+            "search_placement_companies": "placement_companies"}
 
 fail_terms = []
 for q in post["questions"]:

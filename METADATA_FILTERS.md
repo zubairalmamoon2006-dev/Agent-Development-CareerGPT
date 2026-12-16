@@ -10,6 +10,7 @@ Updated 2026-12-11. This file lists every place where CareerGPT narrows or ranks
 | `blogs` | 28,539 | Company, year and internship/placement filters (new, #14); a type filter in list mode; full scans for minor eligibility and stipend ranking | `store.filtered_search_rows`, `store.search_companies`, `eligibility.py`, `stipends.py` |
 | `policies` | 273 | Season filter when a year is named (new, #14); otherwise a boost for the newest version; season and "latest" tags in the output | `store.filtered_search_rows`, `store._vector_topk`, `store._version_tag` |
 | `internship_companies` | 1,298 | Company filter when a company is named; results grouped by posting (`doc_key`) with overview + eligibility always attached | `internships.search_internships` |
+| `placement_companies` | 3,248 | Company filter when a company is named; results grouped by posting with overview + eligibility always attached; list mode with a city filter | `placements.search_placements` |
 | `booklets` | 2,669 | None: plain search (vector + BM25 hybrid) | `store.search` |
 
 "Filter" here means a ChromaDB `where` clause, or a scan over the metadata, decided from what the student's question says. The model never sets these filters itself; code reads them from the query. The one exception is the blog tool's parameters (`list_all`, `domain`, `eligible_minor`, `year`, `rank_by_stipend`), which the model sets when it calls the tool.
@@ -90,6 +91,20 @@ The tool is independent: all of its code is in `careergpt/internships.py`, with 
 - **Posting grouping:** the search takes a 20-chunk pool, groups it by `doc_key` and keeps the best 5 postings (8 when a company is named). Each posting's overview and eligibility chunks are fetched by metadata, so they are always present. The header line is printed once per posting. When a company is named, its `company_info` chunk comes first.
 - **List mode (`list_all=True`):** no similarity search. Reads every posting's overview metadata, filters by `city` (aliases such as Bengaluru, regions such as Japan, USA, Delhi NCR, and "abroad"), and prints one line per company with all its roles; walk-in copies are merged with the original. There is no sector filter because the portal's sector labels are unreliable (Quadeye is "Engineering & Technology", Goldman Sachs "Other").
 - **Settings:** `INTERN_POOL_K` (20), `INTERN_MAX_JOBS` (5), `INTERN_MAX_JOBS_COMPANY` (8).
+
+---
+
+## 6. Placement postings 2026-27 (`search_placement_companies`)
+
+Data: the 2026 autumn placement portal export plus company PDFs: 3,248 chunks, 265 companies, 594 postings. `prep_placements.py` adds `company` (short name, one per portal company), `cities`, `academic_year`, `domain` and a readable `source`; chunk text and ids are unchanged.
+
+Built like the internship tool but in its own file, `careergpt/placements.py`; they share no code and neither touches `store.py`.
+
+- **Job location:** `cities` is read from the portal's `location`. The portal's own `city` is often the company's office (jobs in Bangalore marked "Palo Alto"), so it is not used.
+- **Company filter:** display name, portal name, first two words of a longer name, a distinctive first word, and abbreviations (Amex, BofA, McK, L&T, P&G, Jio, RIL, Zomato, Disney). The portal's `company_key` is not matched: it is cut too hard ("engineer" is Engineers India).
+- **Posting grouping:** as for internships: best 5 postings, or 6 when a company is named. A named company's remaining postings follow in one line each (LTM has 25).
+- **List mode (`list_all=True`):** every posting, filtered by `city`, one line per company. Above 120 postings, CPI and deadlines are left out to keep it short.
+- **Settings:** `PLACE_POOL_K` (20), `PLACE_MAX_JOBS` (5), `PLACE_MAX_JOBS_COMPANY` (6), `PLACE_LIST_FULL_MAX` (120).
 
 ---
 

@@ -1,0 +1,30 @@
+{"id": "plac_x01", "category": "placement_companies_extra", "query": "What is the CTC offered by Quadeye for placement?", "gold": [{"collection": "placement_companies", "match": {"company": "^Quadeye$"}}]}
+{"id": "plac_x02", "category": "placement_companies_extra", "query": "Amex placement eligibility", "gold": [{"collection": "placement_companies", "match": {"company": "^American Express$"}}]}
+{"id": "plac_x03", "category": "placement_companies_extra", "query": "QuantBox quantitative researcher Dubai CTC", "gold": [{"collection": "placement_companies", "match": {"company": "^QuantBox Research$"}}]}
+{"id": "plac_x04", "category": "placement_companies_extra", "query": "Which roles is LTM hiring for?", "gold": [{"collection": "placement_companies", "match": {"company": "^LTM$"}}]}
+{"id": "plac_x05", "category": "placement_companies_extra", "query": "What is the CPI cutoff for Texas Instruments?", "gold": [{"collection": "placement_companies", "match": {"company": "^Texas Instruments$"}}]}
+{"id": "plac_x06", "category": "placement_companies_extra", "query": "Selection process for Google placement", "gold": [{"collection": "placement_companies", "match": {"company": "^Google$"}}]}
+{"id": "plac_x07", "category": "placement_companies_extra", "query": "Airbus engineer roles", "gold": [{"collection": "placement_companies", "match": {"company": "^Airbus$"}}]}
+{"id": "plac_x08", "category": "placement_companies_extra", "query": "L&T PGET salary", "gold": [{"collection": "placement_companies", "match": {"company": "^Larsen & Toubro$"}}]}
+{"id": "plac_x09", "category": "placement_companies_extra", "query": "L&T Finance graduate engineer trainee", "gold": [{"collection": "placement_companies", "match": {"company": "^L&T Finance$"}}]}
+{"id": "plac_x10", "category": "placement_companies_extra", "query": "Does Tower Research Capital hire software engineers?", "gold": [{"collection": "placement_companies", "match": {"company": "^Tower Research Capital$"}}]}
+{"id": "plac_x11", "category": "placement_companies_extra", "query": "Reliance Industries eligible departments", "gold": [{"collection": "placement_companies", "match": {"company": "^Reliance Industries$"}}]}
+{"id": "plac_x12", "category": "placement_companies_extra", "query": "Engineers India Limited job location", "gold": [{"collection": "placement_companies", "match": {"company": "^Engineers India$"}}]}
+{"id": "plac_x13", "category": "placement_companies_extra", "query": "Capital One associate software engineer", "gold": [{"collection": "placement_companies", "match": {"company": "^Capital One$"}}]}
+{"id": "plac_x14", "category": "placement_companies_extra", "query": "Zomato software development engineer CTC", "gold": [{"collection": "placement_companies", "match": {"company": "^Eternal \\(Zomato\\)$"}}]}
+{"id": "plac_x15", "category": "placement_companies_extra", "query": "Sony Japan embedded linux software engineer", "gold": [{"collection": "placement_companies", "match": {"company": "^Sony Japan$"}}]}
+{"id": "plac_x16", "category": "placement_companies_extra", "query": "Applied Materials process engineer", "gold": [{"collection": "placement_companies", "match": {"company": "^Applied Materials$"}}]}
+{"id": "plac_x17", "category": "placement_companies_extra", "query": "Honda R&D placement requirements", "gold": [{"collection": "placement_companies", "match": {"company": "^Honda R&D$"}}]}
+{"id": "plac_x18", "category": "placement_companies_extra", "query": "BofA placement roles", "gold": [{"collection": "placement_companies", "match": {"company": "^Bank of America$"}}]}
+{"id": "plac_x19", "category": "placement_companies_extra", "query": "Cadence design systems job description", "gold": [{"collection": "placement_companies", "match": {"company": "^Cadence Design Systems$"}}]}
+{"id": "plac_x20", "category": "placement_companies_extra", "query": "SAP Labs AI engineer eligibility", "gold": [{"collection": "placement_companies", "match": {"company": "^SAP Labs$"}}]}
+{"id": "plac_x21", "category": "placement_companies_extra", "query": "Navi product or data roles", "gold": [{"collection": "placement_companies", "match": {"company": "^Navi$"}}]}
+{"id": "plac_x22", "category": "placement_companies_extra", "query": "Quant researcher full-time jobs", "gold": [{"collection": "placement_companies", "match": {"role": "quant|trad"}}]}
+{"id": "plac_x23", "category": "placement_companies_extra", "query": "Full-time jobs in Singapore", "gold": [{"collection": "placement_companies", "match": {"cities": "Singapore"}}]}
+{"id": "plac_x24", "category": "placement_companies_extra", "query": "Jobs located in Tokyo Japan", "gold": [{"collection": "placement_companies", "match": {"cities": "Tokyo"}}]}
+{"id": "plac_x25", "category": "placement_companies_extra", "query": "Structural design engineer jobs", "gold": [{"collection": "placement_companies", "match": {"role": "struct|design"}}]}
+{"id": "plac_x26", "category": "placement_companies_extra", "query": "Product manager placement roles", "gold": [{"collection": "placement_companies", "match": {"role": "product"}}]}
+{"id": "plac_x27", "category": "placement_companies_extra", "query": "Machine learning engineer jobs", "gold": [{"collection": "placement_companies", "match": {"role": "machine|\\bML\\b|AI"}}]}
+{"id": "plac_x28", "category": "placement_companies_extra", "query": "UI UX designer full-time role", "gold": [{"collection": "placement_companies", "match": {"role": "design|UX"}}]}
+{"id": "plac_x29", "category": "placement_companies_extra", "query": "VLSI or chip design engineer roles", "gold": [{"collection": "placement_companies", "match": {"role": "design|hardware|silicon|verif|engineer"}}]}
+{"id": "plac_x30", "category": "placement_companies_extra", "query": "Management consulting jobs for graduates", "gold": [{"collection": "placement_companies", "match": {"sector": "Consulting"}}]}

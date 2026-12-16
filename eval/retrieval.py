@@ -25,6 +25,7 @@ from __future__ import annotations
 import re
 
 from careergpt.internships import INTERN_KEY, intern_search_rows
+from careergpt.placements import PLACE_KEY, placement_search_rows
 from careergpt.store import filtered_search_rows
 
 
@@ -48,8 +49,12 @@ def retrieve(key: str, query: str, k: int | None = None) -> list[tuple[str, dict
     HYBRID_ENABLED=1 and the query-derived blog/policy filters
     (store.filtered_search_rows, METADATA_FILTERS_ENABLED=1).
     """
-    rows, _applied, _dropped = (intern_search_rows(query, k) if key == INTERN_KEY
-                                else filtered_search_rows(key, query, k))
+    if key == INTERN_KEY:
+        rows, _applied, _dropped = intern_search_rows(query, k)
+    elif key == PLACE_KEY:
+        rows, _applied, _dropped = placement_search_rows(query, k)
+    else:
+        rows, _applied, _dropped = filtered_search_rows(key, query, k)
     return [(r["id"], r["metadata"], r["document"]) for r in rows]
 
 

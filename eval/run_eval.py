@@ -38,7 +38,7 @@ RESULTS_DIR = EVAL_DIR / "results"
 
 KNOWN_TOOLS = {"search_placement_blogs", "search_career_booklets", "search_resume_patterns",
                "search_institute_policies", "search_internship_companies",
-               "load_user_resume"}
+               "search_placement_companies", "load_user_resume"}
 REQUIRED_KEYS = {"id", "category", "query", "expected_tools"}
 
 

@@ -1,4 +1,4 @@
-"""Six tools. The docstrings ARE the routing logic: the agent picks tools from them,
+"""Seven tools. The docstrings ARE the routing logic: the agent picks tools from them,
 so edit them carefully (there is no classifier)."""
 from typing import Literal
 
@@ -8,6 +8,7 @@ from langgraph.types import Command
 
 from .eligibility import format_by_minor
 from .internships import list_internships, search_internships
+from .placements import list_placements, search_placements
 from .stipends import format_stipend_ranking
 from .store import search, search_companies, search_resumes
 
@@ -91,6 +92,31 @@ def search_internship_companies(query: str = "", list_all: bool = False, city: s
 
 
 @tool
+def search_placement_companies(query: str = "", list_all: bool = False, city: str = "") -> str:
+    """Search the 2026-27 PLACEMENT season's postings (full-time jobs; IIT Bombay placement
+    portal, autumn 2026, plus company PDFs): for each posting the role, job location, annual
+    CTC, bond, application deadline, CPI cutoff, eligible programs and departments, selection
+    process and job description; and a company profile for some firms.
+    Use for any question about full-time placements in the CURRENT 2026-27 season, and for a
+    named company's placement (put the company name in the query). Results come back one block
+    per posting, always with its overview and eligibility.
+    Full-time jobs only (for internships use search_internship_companies). Holds only 2026-27
+    postings: no earlier years, shortlists, test or interview schedules, or student experiences.
+
+    list_all: set True for questions that ask for MANY postings or companies, such as
+    "which companies are hiring in Pune?", "which firms offer quant roles for placement this
+    season?", "list all design jobs". It returns EVERY posting, one line per company with each
+    role, location and CTC, instead of the best 5. The query is then ignored. Leave False for
+    one named company or one specific fact.
+
+    city: only used with list_all, when the student names a place: a city ("Mumbai"),
+    "Delhi NCR", a country ("Japan", "USA", "India") or "abroad". Leave empty for all."""
+    if list_all:
+        return list_placements(city)
+    return search_placements(query)
+
+
+@tool
 def search_career_booklets(query: str) -> str:
     """Search Career Cell booklets (Internship Guide 101, Placement Blue Book, University
     Internship Booklet, GRAD Booklet, Core Internship Preparation Booklet).
@@ -144,5 +170,6 @@ def load_user_resume(runtime: ToolRuntime) -> Command:
     })
 
 
-ALL_TOOLS = [search_placement_blogs, search_internship_companies, search_career_booklets,
-             search_resume_patterns, search_institute_policies, load_user_resume]
+ALL_TOOLS = [search_placement_blogs, search_internship_companies, search_placement_companies,
+             search_career_booklets, search_resume_patterns, search_institute_policies,
+             load_user_resume]

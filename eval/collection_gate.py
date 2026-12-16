@@ -38,7 +38,8 @@ if "--no-prefix" in sys.argv:
 from eval import retrieval as R  # noqa: E402
 
 SIZES = (5, 10, 15, 20, 25, 30)
-ALL = ("resumes", "policies", "booklets", "blogs", "internship_companies")
+ALL = ("resumes", "policies", "booklets", "blogs", "internship_companies",
+       "placement_companies")
 EXTRA = {"resumes": "resume_questions_extra.jsonl"}
 
 
