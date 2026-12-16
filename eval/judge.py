@@ -27,7 +27,8 @@ MAX_CLAIMS = 12
 MEMORY_THRESHOLD = 0.5   # unsupported share above this => memory_flag
 
 SEARCH_TOOLS = {"search_placement_blogs", "search_career_booklets",
-                "search_resume_patterns", "search_institute_policies"}
+                "search_resume_patterns", "search_institute_policies",
+                "search_internship_companies"}
 
 JUDGE_PROMPT = """You check whether a chatbot ANSWER is grounded in the CONTEXT it retrieved.
 

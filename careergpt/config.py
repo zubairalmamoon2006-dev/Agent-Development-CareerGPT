@@ -42,6 +42,9 @@ COLLECTIONS = {
     "booklets": "careergpt_booklets",
     "resumes": "careergpt_resumes",
     "policies": "careergpt_policies",
+    # 2026-27 internship portal postings + company PDFs (one posting = several
+    # section chunks sharing a doc_key). Searched by internships.py.
+    "internship_companies": "careergpt_internship_companies",
 }
 
 CHROMA_DIR = _resolve(os.getenv("CHROMA_DIR", "./chroma_db_bge"))
@@ -80,6 +83,18 @@ LIST_MAX_COMPANIES = int(os.getenv("LIST_MAX_COMPANIES", "25"))
 # Characters of each company's chunk shown in list mode (the header lines with
 # company, post type, role, year and stipend come first in every blog chunk).
 LIST_SNIPPET_CHARS = int(os.getenv("LIST_SNIPPET_CHARS", "450"))
+
+
+# Internship postings (internships.search_internships): a posting is split into 2-12
+# section chunks (overview, eligibility_selection, description parts,
+# additional_info). The search pulls INTERN_POOL_K chunks, groups them by posting
+# (doc_key), keeps the best INTERN_MAX_JOBS postings (INTERN_MAX_JOBS_COMPANY when
+# the query names a company: the most postings one company has is 8) and adds each
+# posting's overview + eligibility chunks, so a CPI or deadline question always
+# sees them.
+INTERN_POOL_K = int(os.getenv("INTERN_POOL_K", "20"))
+INTERN_MAX_JOBS = int(os.getenv("INTERN_MAX_JOBS", "5"))
+INTERN_MAX_JOBS_COMPANY = int(os.getenv("INTERN_MAX_JOBS_COMPANY", "8"))
 
 
 def top_k_for(key: str) -> int:

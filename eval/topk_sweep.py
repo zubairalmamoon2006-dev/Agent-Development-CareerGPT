@@ -98,7 +98,8 @@ post = json.loads(Path("eval/results/20261201-125336-gemini-3.5-flash-lite.json"
 TOOL2COL = {"search_placement_blogs": "blogs",
             "search_career_booklets": "booklets",
             "search_resume_patterns": "resumes",
-            "search_institute_policies": "policies"}
+            "search_institute_policies": "policies",
+            "search_internship_companies": "internship_companies"}
 
 fail_terms = []
 for q in post["questions"]:

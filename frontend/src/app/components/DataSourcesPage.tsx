@@ -1,4 +1,4 @@
-import { FileText, Database, BookOpen, Users, FileCheck, RefreshCw } from 'lucide-react';
+import { Briefcase, FileText, Database, BookOpen, Users, FileCheck, RefreshCw } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
 
@@ -17,6 +17,13 @@ export function DataSourcesPage() {
       description:
         'Historical placement data including company visits, roles offered, selection processes, and compensation trends across various departments and programs.',
       frequency: 'Updated after each placement season',
+    },
+    {
+      icon: Briefcase,
+      title: 'Internship Postings 2026-27',
+      description:
+        'Current-season internship postings from the placement portal and company documents: roles, stipends by program, CPI cutoffs, eligible departments, selection process and application deadlines.',
+      frequency: 'Updated as new postings open',
     },
     {
       icon: BookOpen,

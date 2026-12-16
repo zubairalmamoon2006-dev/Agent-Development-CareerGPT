@@ -42,8 +42,8 @@ def test_list_mode_returns_one_passage_per_company():
     assert company_key("D.E. Shaw") == company_key("DE Shaw India Pvt. Ltd.") == "de shaw"
 
 
-def test_five_tools_registered():
-    assert len(ALL_TOOLS) == 5
+def test_six_tools_registered():
+    assert len(ALL_TOOLS) == 6
 
 
 def test_hybrid_matches_vector_format_and_killswitch():
