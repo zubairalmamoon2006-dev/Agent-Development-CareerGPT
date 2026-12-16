@@ -27,7 +27,7 @@ schema and full decision log.
 - [Quick start](#quick-start)
 - [Setting up on a new machine](#setting-up-on-a-new-machine)
 - [Architecture](#architecture)
-- [The five tools](#the-five-tools)
+- [The seven tools](#the-seven-tools)
 - [Retrieval pipeline](#retrieval-pipeline)
 - [Data contract](#data-contract-for-the-data-collection--indexing-team)
 - [Ingesting data-team exports](#ingesting-data-team-exports)
@@ -177,14 +177,16 @@ durable guard against an infinite nudge → tool → answer → nudge loop.
 
 ---
 
-## The five tools
+## The seven tools
 
 > **The docstrings ARE the routing logic.** There is no classifier — the agent picks
 > tools purely from these docstrings, so edit them carefully and re-run the eval.
 
 | Tool | Collection | Used for |
 | --- | --- | --- |
-| `search_placement_blogs` | `blogs` | Companies visiting campus, roles, JDs, recruitment timelines, shortlists, stipends. Extra args: `list_all` + `domain` for "which firms …" lists, `eligible_minor` (+ `year`) for "which companies accept a CS / DS minor?", `rank_by_stipend` (+ `min_stipend_inr`, `top_n`) for "highest stipends" questions. A named company, year or internship/placement filters the search |
+| `search_internship_companies` | `internship_companies` | 2026-27 internship postings: role, stipend, CPI, eligibility, application window. `list_all` + `city`, `rank_by_stipend`, `eligible_minor` |
+| `search_placement_companies` | `placement_companies` | 2026-27 placement postings: role, CTC, CPI, eligibility, application window. `list_all` + `city`, `rank_by_ctc` |
+| `search_placement_blogs` | `blogs` | **Past seasons only (2023-24 to 2025-26).** Companies visiting campus, roles, JDs, recruitment timelines, shortlists, stipends. Extra args: `list_all` + `domain` for "which firms …" lists, `eligible_minor` (+ `year`) for "which companies accept a CS / DS minor?", `rank_by_stipend` (+ `min_stipend_inr`, `top_n`) for "highest stipends" questions. A named company, year or internship/placement filters the search |
 | `search_career_booklets` | `booklets` | Preparation guidance, skills, resume tips, interview advice, higher-studies |
 | `search_resume_patterns` | `resumes` | Anonymized project / POR / skill patterns. Year, internship/placement and domain words in the query become filters; a named company switches to company mode |
 | `search_institute_policies` | `policies` | Rules, registration, eligibility, **official season timelines and deadlines**. Newest season preferred; a named year filters by `season` |

@@ -1,7 +1,7 @@
-"""Placement postings tool (2026-27 season): self-contained on purpose.
+"""Placement postings tool (2026-27 season).
 
-Built like internships.py, but shares no code with it: each tool keeps its own
-company names, abbreviations and filter until they are deliberately combined.
+Built like internships.py. Each tool keeps its own company names and filter;
+companies.py joins the names across tools, and seasons.py the years and dates.
 Nothing in store.py knows about this module; it only uses store's generic search.
 
 Data (collection "placement_companies"): one posting (doc_key
@@ -15,16 +15,19 @@ Three ways in:
   search_placements(query)   best postings, each with overview + eligibility
   ... when a company is named, also one line for each posting that did not fit
   list_placements(city)      every posting, one line per company, no similarity
+  rank_placements(min_lpa)   companies ranked by their highest CTC
 """
 import re
-from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 from .config import (FILTER_MIN_ROWS, METADATA_FILTERS_ENABLED, PLACE_LIST_FULL_MAX,
                      PLACE_MAX_JOBS, PLACE_MAX_JOBS_COMPANY, PLACE_POOL_K)
+from .seasons import CPI_NOTE, CURRENT_SEASON, WINDOW_NOTE, window
 from .store import _TOKEN, _query_filter_note, get_collection, search_rows
 
 PLACE_KEY = "placement_companies"
+# First part of every posting's source label; see INTERN_SOURCE in internships.py.
+PLACE_SOURCE = f"Placement portal {CURRENT_SEASON}"
 _SECTION_ORDER = {"company_profile": 0, "company_pdf": 1, "overview": 2,
                   "eligibility_selection": 3, "description": 4, "additional_info": 5}
 _ALWAYS_SECTIONS = ["overview", "eligibility_selection"]
@@ -153,11 +156,7 @@ def _pay(meta: dict) -> str:
 
 
 def _deadline(meta: dict) -> str:
-    ts = meta.get("deadline_ts")
-    if not ts:
-        return "deadline not stated"
-    ist = datetime.fromtimestamp(ts, timezone(timedelta(hours=5, minutes=30)))
-    return f"apply by {ist:%Y-%m-%d}"
+    return window(meta.get("opens_ts") or meta.get("opens_at"), meta.get("deadline_ts"))
 
 
 def _facts(meta: dict) -> str:
@@ -231,6 +230,9 @@ def search_placements(query: str, max_jobs: int | None = None,
             first, _, rest = doc.partition("\n")
             body.append((rest if first == header else doc).strip())
         source = parts[0][1][0].get("source", "unknown")
+        job = next((m for _cid, (m, _d) in parts if m.get("deadline_ts")), None)
+        if job:
+            body.insert(0, f"Placement season {CURRENT_SEASON}, {_deadline(job)}")
         blocks.append(f"[{i}] source={source} similarity={d['sim']:.2f}\n{header}\n" + "\n".join(body))
 
     # A company can have far more postings than fit (LTM has 25): name the rest.
@@ -250,7 +252,8 @@ def search_placements(query: str, max_jobs: int | None = None,
 
     head = (f"POSTINGS: {len(postings)} posting(s) from the 2026-27 placement portal, one block "
             f"each. Overview and Eligibility are always included; Description / Additional Info "
-            f"only where they matched the query. CTC is the annual figure listed on the portal.")
+            f"only where they matched the query. CTC is the annual figure listed on the portal. "
+            f"{CPI_NOTE} {WINDOW_NOTE}")
     note = _query_filter_note(PLACE_KEY, applied, dropped)
     return "\n\n".join(x for x in (note, head, *blocks, rest_note) if x)
 
@@ -308,11 +311,15 @@ def list_placements(city: str = "") -> str:
     lines = [f"- {c}: {_role_line(ms, full)}" for c, ms in firms.items()]
 
     where = f" in '{city}'" if want else ""
-    head = (f"LIST MODE: all {len(hits)} placement postings{where} from {len(firms)} companies, "
-            f"2026-27 season (source: Placement portal 2026-27). The list is complete. CTC is "
+    head = (f"source={PLACE_SOURCE} similarity=n/a\n"
+            f"LIST MODE: all {len(hits)} placement postings{where} from {len(firms)} companies, "
+            f"{CURRENT_SEASON} placement season. Cite '{PLACE_SOURCE}' under each heading or next to "
+            f"each company you name. The list is complete. CTC is "
             f"annual. If the question asks for a kind of role (quant, software, design ...), judge "
             f"it from the role names and the company, and include EVERY one that fits. For full "
             f"eligibility or selection details, search again with the company name.")
+    if full:
+        head += f" {CPI_NOTE} {WINDOW_NOTE}"
     if not full:
         head += (" Because the list is long, CPI cutoffs and deadlines are left out: search the "
                  "company for them.")
@@ -323,3 +330,45 @@ def list_placements(city: str = "") -> str:
         if more:
             head += f" Also PAN India, so possibly here too: {', '.join(more)}."
     return head + "\n\n" + "\n".join(lines)
+
+
+# --- ranking by CTC ------------------------------------------------------------ #
+
+def rank_placements(min_lpa: float = 0, top_n: int = 50) -> str:
+    """Companies of this season ranked by their highest annual CTC."""
+    col = get_collection(PLACE_KEY)
+    metas = col.get(where={"section": "overview"}, include=["metadatas"])["metadatas"] \
+        if col.count() else []
+    if not metas:
+        return f"No results: the '{PLACE_KEY}' collection is empty (data not indexed yet)."
+    firms: dict[str, list[dict]] = {}
+    for m in metas:
+        if (m.get("ctc_max_inr") or 0) >= max(min_lpa * 1e5, 1):
+            firms.setdefault(m["company"], []).append(m)
+    floor = f" of at least {min_lpa:g} LPA" if min_lpa else ""
+    if not firms:
+        return (f"source={PLACE_SOURCE} similarity=n/a\nCTC RANKING: no {CURRENT_SEASON} placement posting "
+                f"lists a CTC{floor}. Say so; do not guess.")
+    for ms in firms.values():
+        ms.sort(key=lambda m: -m["ctc_max_inr"])
+    order = sorted(firms.items(), key=lambda kv: (-kv[1][0]["ctc_max_inr"], kv[0].lower()))
+    shown = order[:max(1, top_n)]
+    lines = []
+    for i, (company, ms) in enumerate(shown, 1):
+        groups: dict[str, list[str]] = {}           # same CTC for several roles: once
+        for m in ms:
+            roles = groups.setdefault(_pay(m)[4:], [])
+            text = f"{m.get('role', 'role not stated')} ({m.get('cities') or 'location not stated'})"
+            if text not in roles:
+                roles.append(text)
+        lines.append(f"{i}. {company}: " + "; ".join(
+            f"{fig} for {', '.join(rs[:3])}" + (f" +{len(rs) - 3} more roles" if len(rs) > 3 else "")
+            for fig, rs in list(groups.items())[:3]) + (
+                f"; +{len(groups) - 3} lower CTCs" if len(groups) > 3 else ""))
+    return (f"source={PLACE_SOURCE} similarity=n/a\n"
+            f"CTC RANKING, placement season {CURRENT_SEASON}: {len(order)} companies have a CTC{floor}, ranked by "
+            f"each company's highest one; showing {len(shown)} of {len(order)}"
+            + (" (tell the student how many more there are)" if len(shown) < len(order) else "")
+            + ". CTC is the annual figure listed on the portal. Keep this order, quote the original figure and "
+            "give the rupee value of foreign ones as approximate. For earlier years or growth, compare with "
+            "search_placement_blogs.\n" + "\n".join(lines))

@@ -15,6 +15,7 @@ change which rows come back — it exists to fix queries whose abbreviation neve
 occurs in the indexed text.
 """
 import re
+import threading
 from functools import lru_cache
 
 import chromadb
@@ -31,9 +32,21 @@ from .config import (ADAPTIVE_K_ENABLED, ADAPTIVE_POOL_K,
                      QUERY_PREFIX_ENABLED, RECENCY_COLLECTIONS, top_k_for)
 
 
-@lru_cache(maxsize=1)
-def _client():
-    return chromadb.PersistentClient(path=CHROMA_DIR)
+# The model may call several tools at once; without the lock two threads load the
+# embedding model / open the index together on the first question and both fail.
+_OPEN_LOCK = threading.RLock()
+
+# Collections below Chroma's sync threshold (1,000 records) have no index file of
+# their own on disk. Once enough other collections were opened on the same client,
+# searching such a one fails ("Error creating hnsw segment reader: Nothing found on
+# disk"), so it gets a client to itself. "/." is the same folder; Chroma shares one
+# client per path string, so the plain path would not be separate.
+_OWN_CLIENT = {"policies"}
+
+
+@lru_cache(maxsize=2)
+def _client(own: bool = False):
+    return chromadb.PersistentClient(path=CHROMA_DIR + ("/." if own else ""))
 
 
 # --- query-side instruction ------------------------------------------------- #
@@ -115,11 +128,12 @@ def _embedder():
 
 def get_collection(key: str):
     """key is one of COLLECTIONS: blogs | booklets | resumes | policies."""
-    return _client().get_or_create_collection(
-        name=COLLECTIONS[key],
-        embedding_function=_embedder(),
-        metadata={"hnsw:space": "cosine"},  # cosine similarity, as in the design doc
-    )
+    with _OPEN_LOCK:
+        return _client(key in _OWN_CLIENT).get_or_create_collection(
+            name=COLLECTIONS[key],
+            embedding_function=_embedder(),
+            metadata={"hnsw:space": "cosine"},  # cosine similarity, as in the design doc
+        )
 
 
 def upsert_passages(key: str, passages: list[dict], embeddings: list | None = None) -> None:

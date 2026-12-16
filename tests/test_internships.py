@@ -91,7 +91,7 @@ def test_list_mode_returns_every_posting_grouped_by_company(monkeypatch):
     assert "all 12 internship postings" in out and "from 10 companies" in out
     assert all(f"- Firm {i}: " in out for i in range(9))       # more than the normal 5
     assert out.count("- Quant Co: ") == 1 and out.count("Researcher (") == 1
-    assert "[also walk-in, apply by 2026-08-09]" in out and "Engineer (" in out
+    assert "[also walk-in, applications in early August 2026]" in out and "Engineer (" in out
     assert "Desi Co" not in out
 
 

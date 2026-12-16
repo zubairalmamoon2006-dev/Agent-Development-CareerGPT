@@ -6,11 +6,34 @@ from langchain.tools import tool, ToolRuntime
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
+from .companies import tool_query, where_else
 from .eligibility import format_by_minor
-from .internships import list_internships, search_internships
-from .placements import list_placements, search_placements
+from .internships import (internships_by_minor, list_internships, rank_internships,
+                          search_internships)
+from .placements import list_placements, rank_placements, search_placements
+from .seasons import CURRENT_SEASON, PAST_SEASONS
 from .stipends import format_stipend_ranking
 from .store import search, search_companies, search_resumes
+
+
+def _company_search(tool_key: str, what: str, query: str, run) -> str:
+    """Search under the tool's own company names. A named company this tool does not
+    have is reported as missing, with the tools that do have it, instead of
+    returning other firms whose text happens to look similar."""
+    query, have, missing = tool_query(query, tool_key)
+    if not missing:
+        return run(query)
+    note = "\n".join(f"NOT AVAILABLE: {n} has no {what}."
+                     + (f" It is in: {where_else(n)}." if where_else(n) else "")
+                     for n in missing)
+    if not have:
+        return (note + " Tell the student the data is not available for that season. If the word was not "
+                "meant as a company, search again without it.")
+    return note + "\nPassages below are not about the missing companies.\n\n" + run(query)
+
+
+def _minor_set(choice: str) -> set[str]:
+    return {"CS", "DS"} if choice == "CS or DS" else {choice}
 
 
 @tool
@@ -20,10 +43,14 @@ def search_placement_blogs(query: str = "", list_all: bool = False,
                                                    "IEOR", "Robotics", "Physics"] = "none",
                            year: str = "", rank_by_stipend: bool = False,
                            min_stipend_inr: int = 0, top_n: int = 50) -> str:
-    """Search placement and internship blogs and portal records (current and previous years).
-    Use for: which companies visit campus, roles offered, job descriptions, domains a company
-    hires for, recruitment timelines (when shortlisting starts, order of tests/interviews),
-    stipend or compensation. Query should be a short natural-language search.
+    """Search placement and internship blogs and portal records of PAST seasons: 2023-24,
+    2024-25 and 2025-26. It has NO 2026-27 data (this season's internships are in
+    search_internship_companies, this season's placements in search_placement_companies).
+    Use for: last year or earlier years, trends and growth (together with the 2026-27 tools),
+    which companies visited campus in past years, their roles and pay then, shortlists, and
+    recruitment timelines (when shortlisting starts, order of tests/interviews).
+    Query should be a short natural-language search; write the academic year in it
+    (e.g. "2025-26") when one year is meant: it is applied as a filter.
 
     list_all: set True for list or enumeration questions that ask for MANY companies, such as
     "which firms offer quant internships?", "list all companies hiring for data science",
@@ -51,25 +78,33 @@ def search_placement_blogs(query: str = "", list_all: bool = False,
     0 when the student gave none. top_n: how many companies to return (default 50; raise it,
     e.g. to 300, when the student asks for the full list). Combine with year only if the
     student named one. Not for the stipend of one named company: search for it instead."""
+    if (rank_by_stipend or eligible_minor != "none") and year.strip() == CURRENT_SEASON:
+        return (f"The blogs have no {CURRENT_SEASON} posts. Use search_internship_companies (rank_by_stipend / "
+                f"eligible_minor) or search_placement_companies (rank_by_ctc). Blog years: {', '.join(PAST_SEASONS)}.")
     if rank_by_stipend:
         return format_stipend_ranking(max(0, min_stipend_inr), year.strip() or None,
                                       max(1, min(top_n, 300)))
     if eligible_minor != "none":
-        minors = {"CS", "DS"} if eligible_minor == "CS or DS" else {eligible_minor}
-        return format_by_minor(minors,
+        return format_by_minor(_minor_set(eligible_minor),
                                domain if domain in ("internship", "placement") else None,
                                year.strip() or None)
     if list_all:
         where = {"domain": domain} if domain in ("internship", "placement") else None
         return search_companies("blogs", query, where=where)
-    return search("blogs", query)
+    return _company_search("blogs", "posts in the blogs (past seasons)", query,
+                           lambda q: search("blogs", q))
 
 
 @tool
-def search_internship_companies(query: str = "", list_all: bool = False, city: str = "") -> str:
+def search_internship_companies(query: str = "", list_all: bool = False, city: str = "",
+                                rank_by_stipend: bool = False, min_stipend_inr: int = 0,
+                                top_n: int = 50,
+                                eligible_minor: Literal["none", "CS or DS", "CS", "DS", "SysCon",
+                                                        "IEOR", "Robotics", "Physics",
+                                                        "Statistics"] = "none") -> str:
     """Search the 2026-27 internship season's postings (IIT Bombay internship portal,
     autumn 2026, plus company information PDFs): for each posting the role, work
-    location, stipend by program, accommodation, application open/close dates, CPI
+    location, stipend by program, accommodation, application window, CPI
     cutoff, eligible programs and departments, selection process, job description and
     benefits; and company information for some firms.
     Use for any question about internships in the CURRENT 2026-27 season, and for a named
@@ -85,17 +120,32 @@ def search_internship_companies(query: str = "", list_all: bool = False, city: s
     The query is then ignored. Leave False for one named company or one specific fact.
 
     city: only used with list_all, when the student names a place: a city ("Mumbai"),
-    "Delhi NCR", a country ("Japan", "USA", "India") or "abroad". Leave empty for all."""
+    "Delhi NCR", a country ("Japan", "USA", "India") or "abroad". Leave empty for all.
+
+    rank_by_stipend: set True to RANK or FILTER this season's internships by stipend
+    ("highest stipends", "internships above 1 lakh"). Covers every posting, foreign pay
+    converted to INR. min_stipend_inr: threshold in rupees a month (1 lakh = 100000), 0 when
+    none was given. top_n: companies to return (default 50, up to 300).
+
+    eligible_minor: set it for "which internships accept a CS / C-MInDS minor?". "DS" is the
+    Data Science minor (C-MInDS). Returns every posting whose eligibility text names it."""
+    if rank_by_stipend:
+        return rank_internships(max(0, min_stipend_inr), max(1, min(top_n, 300)))
+    if eligible_minor != "none":
+        return internships_by_minor(_minor_set(eligible_minor))
     if list_all:
         return list_internships(city)
-    return search_internships(query)
+    return _company_search("internships", f"posting in the {CURRENT_SEASON} internship season", query,
+                           search_internships)
 
 
 @tool
-def search_placement_companies(query: str = "", list_all: bool = False, city: str = "") -> str:
+def search_placement_companies(query: str = "", list_all: bool = False, city: str = "",
+                               rank_by_ctc: bool = False, min_ctc_lpa: float = 0,
+                               top_n: int = 50) -> str:
     """Search the 2026-27 PLACEMENT season's postings (full-time jobs; IIT Bombay placement
     portal, autumn 2026, plus company PDFs): for each posting the role, job location, annual
-    CTC, bond, application deadline, CPI cutoff, eligible programs and departments, selection
+    CTC, bond, application window, CPI cutoff, eligible programs and departments, selection
     process and job description; and a company profile for some firms.
     Use for any question about full-time placements in the CURRENT 2026-27 season, and for a
     named company's placement (put the company name in the query). Results come back one block
@@ -110,10 +160,20 @@ def search_placement_companies(query: str = "", list_all: bool = False, city: st
     one named company or one specific fact.
 
     city: only used with list_all, when the student names a place: a city ("Mumbai"),
-    "Delhi NCR", a country ("Japan", "USA", "India") or "abroad". Leave empty for all."""
+    "Delhi NCR", a country ("Japan", "USA", "India") or "abroad". Leave empty for all.
+
+    rank_by_ctc: set True to RANK or FILTER this season's placements by pay ("highest
+    packages", "jobs above 40 LPA"). Covers every posting, foreign pay converted to INR.
+    min_ctc_lpa: threshold in lakh rupees a year (1 crore = 100), 0 when none was given.
+    top_n: companies to return (default 50, up to 300).
+
+    These postings do not say which minors are accepted: tell the student it is not given."""
+    if rank_by_ctc:
+        return rank_placements(max(0, min_ctc_lpa), max(1, min(top_n, 300)))
     if list_all:
         return list_placements(city)
-    return search_placements(query)
+    return _company_search("placements", f"posting in the {CURRENT_SEASON} placement season", query,
+                           search_placements)
 
 
 @tool
@@ -149,7 +209,8 @@ def search_institute_policies(query: str) -> str:
     Use for: placement registration requirements, resume verification guidelines,
     eligibility, official institute processes and rules, OFFICIAL season timelines and
     calendars (internship/placement season dates, registration, resume submission and
-    deadline schedules), and what may or may not be included on a resume."""
+    deadline schedules), and what may or may not be included on a resume. For any question
+    about what is allowed, this source comes first and outranks a posting or a blog."""
     return search("policies", query)
 
 

@@ -108,6 +108,16 @@ Built like the internship tool but in its own file, `careergpt/placements.py`; t
 
 ---
 
+## 7. The tools working together
+
+- **Seasons** (`careergpt/seasons.py`): words such as "this season", "last year", "2 years ago", "over the years" are turned into academic years in code. 2026-27 comes from the two posting tools, 2023-24 to 2025-26 from the blogs. `CURRENT_SEASON` sets the current one.
+- **Company list** (`data/company_names.json`, built by `python build_company_names.py`, read by `careergpt/companies.py`): one entry per company with its name in each tool and what students type. A named company that a tool does not have returns `NOT AVAILABLE` plus the tools that do have it, never other firms. Names under `maybe` wait for a person's decision and are kept apart.
+- **Note per question**: `middleware.pick_prompt` adds the years, tools and company names worked out above to the prompt of that turn.
+- **Rankings and minors**: `search_internship_companies(rank_by_stipend, min_stipend_inr, top_n, eligible_minor)` and `search_placement_companies(rank_by_ctc, min_ctc_lpa, top_n)`. Placement postings never mention minors.
+- **Dates**: a closed application window is shown in months ("mid July to early August 2026"); an exact date only while it is open.
+- **Source labels**: list and ranking outputs start with `source=Internship portal 2026-27` or `source=Placement portal 2026-27`, so the grounding check reads them.
+- **Answer checks** (`seasons.check_answer`): pay without its season, a trend answer that looked at only one side, "no cutoff" without the advice to ask seniors, and exact past dates each trigger the one rewrite of the grounding check.
+
 ## Settings (`.env`)
 
 | Setting | Default | What it does |

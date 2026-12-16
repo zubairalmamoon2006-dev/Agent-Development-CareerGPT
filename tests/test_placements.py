@@ -96,12 +96,12 @@ def test_list_mode(monkeypatch):
     pune = pl.list_placements("pune")
     assert "all 3 placement postings" in pune and "from 2 companies" in pune
     assert "[2 postings]" in pune and "possibly here too: Pan Co" in pune
-    assert "CPI 7+, apply by 2026-12-11" in pune
+    assert "CPI 7+, applications in mid December 2026" in pune
     japan = pl.list_placements("Japan")
     assert "CTC JPY 6,000,000-7,000,000 (~INR 34.8-40.6 LPA)" in japan and "Pune Co" not in japan
     assert "all 1 placement" in pl.list_placements("abroad")
     assert "Remote Co" not in pl.list_placements("India")
     monkeypatch.setattr(pl, "PLACE_LIST_FULL_MAX", 2)
     short = pl.list_placements()
-    assert "all 6 placement" in short and "apply by 20" not in short and "INR 12 LPA" in short
+    assert "all 6 placement" in short and "applications in" not in short and "INR 12 LPA" in short
     assert "lists 'Paris'" in pl.list_placements("Paris")

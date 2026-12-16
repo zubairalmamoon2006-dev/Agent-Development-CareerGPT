@@ -170,3 +170,11 @@ Last audited against the code: 2026-12-09 (94 tests pass).
 - **Files:** `careergpt/store.py`, `careergpt/config.py`, `eval/retrieval.py`, `tests/test_query_filters.py` (new), `tests/test_offline.py`, `README.md`
 - **Tests / eval:** 101 tests pass (94 before, +7 new; one existing test updated for the new note line). Collection gate (BGE, hybrid on) unchanged for all four collections: blogs recall 1.000 / MRR 1.000, policies 0.933 / 0.851, booklets 0.867 / 0.584, resumes 0.733 / 0.386; no question changed rank. Share of returned blog chunks about the named firm, over 22 company questions: 0.91 -> 1.00 (HRT 0.00 -> 1.00, JP Morgan 0.00 -> 1.00, EY 0.33 -> 1.00, Optiver 0.70 -> 1.00, Micron 0.92 -> 1.00). Not yet re-run through the full agent.
 - **Status:** Pushed. Follow-up: a bare first name that also appears in booklet text ("Goldman" alone) is not treated as a company; the full name or abbreviation is.
+
+## 15. Combining the 2026-27 tools with the older ones
+
+- **Date:** 2026-12-16
+- **Query / problem:** the internship and placement tools worked alone, but nothing said which tool holds which year, company names differed between tools, the blogs tool claimed to have the current year, and the fact check skipped the new list outputs.
+- **Fix:** years, company names and application windows are worked out in code (`seasons.py`, `companies.py`) and added to the prompt per question; stipend / CTC ranking and minor eligibility for the new tools; readable source labels; answer checks for seasons, trends, CPI and dates; the blogs description now says past seasons only. Details: METADATA_FILTERS.md section 7.
+- **Files:** `careergpt/seasons.py`, `careergpt/companies.py`, `build_company_names.py`, `data/company_names.json` (new); `careergpt/{config,eligibility,internships,placements,middleware,prompts,tools}.py`; `eval/questions.jsonl` (27 old questions no longer expect only the blogs, 18 new `cross_tool` ones); tests.
+- **Status:** not yet run with the live model (no API key). Company names wait for the team's approval.

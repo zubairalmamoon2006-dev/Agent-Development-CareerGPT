@@ -1,6 +1,7 @@
 """Middleware: state registration, dynamic resume prompt, tool-call logging,
 and grounding (citation) enforcement around the model call."""
 import json, os, re, time
+from functools import lru_cache
 from typing_extensions import NotRequired
 
 from langchain.agents import AgentState
@@ -10,6 +11,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 
 from .config import MAX_RESUME_CHARS, TOOL_LOG_PATH
 from .prompts import BASE_PROMPT, RESUME_AWARE_PROMPT
+from .seasons import check_answer, turn_note, unknown_figures
 
 
 class CareerState(AgentState):
@@ -33,10 +35,13 @@ def truncate_resume(text: str, limit: int = MAX_RESUME_CHARS) -> str:
 
 
 def pick_prompt(state: dict) -> str:
-    """Resume-aware prompt only after load_user_resume succeeded."""
+    """Resume-aware prompt only after load_user_resume succeeded, plus the note worked
+    out in code for the student's latest question (seasons, companies; see seasons.py)."""
+    note = turn_note(_latest_question(state.get("messages")))
     if state.get("resume_loaded"):
-        return RESUME_AWARE_PROMPT.format(resume=truncate_resume(state.get("uploaded_resume_text", "")))
-    return BASE_PROMPT
+        return RESUME_AWARE_PROMPT.format(
+            resume=truncate_resume(state.get("uploaded_resume_text", ""))) + note
+    return BASE_PROMPT + note
 
 
 def _message_text(message) -> str:
@@ -136,6 +141,7 @@ placement placements job jobs offer offers offered company companies firm firms 
 how when where who which yes no answer short long general other others more also
 quant quantitative trading trader traders research researcher developer software data
 analyst analytics finance consulting core product management engineering online offline
+submission submissions verification proof cutoff cutoffs cpi season seasons window windows
 technical hr gd group discussion case study location duration cgpa criteria branch branches
 open for all not found records record status update updates
 """.split())
@@ -247,10 +253,23 @@ def _acronym_supported(lead: str, tool_text: str) -> bool:
     return False
 
 
+@lru_cache(maxsize=1)
+def _listed_keys() -> frozenset:
+    """Every company of the shared list, so the 2026-27 tools' firms are checked too."""
+    from .companies import known_names
+    from .store import company_key
+    return frozenset(company_key(n) for n in known_names())
+
+
+def _tools_called(messages) -> set[str]:
+    return {m.name for m in messages or []
+            if getattr(m, "type", "") == "tool" and getattr(m, "name", None)}
+
+
 def _known_companies() -> frozenset:
     try:
         from .store import known_company_keys
-        return known_company_keys("blogs")
+        return known_company_keys("blogs") | _listed_keys()
     except Exception:  # no index available: fall back to question + org words
         return frozenset()
 
@@ -378,7 +397,9 @@ def log_tool_calls(request, handler):
         result = handler(request)
     except Exception as e:  # keep the agent alive; let it see the error
         status, error = "failure", str(e)
-        result = ToolMessage(f"Tool error: {e}", tool_call_id=call["id"], status="error")
+        result = ToolMessage(f"Tool error: {e}. Nothing was retrieved. Do not answer this part from "
+                             "memory: tell the student this source could not be checked right now.",
+                             tool_call_id=call["id"], status="error", name=call.get("name"))
     # PII guard: roll numbers are stripped from tool output before the model
     # sees them, so they can never appear in an answer (defense in depth on
     # top of the ingest-time scrub).
@@ -390,8 +411,10 @@ def log_tool_calls(request, handler):
 
 @wrap_model_call
 def grounding_check(request, handler):
-    """Grounding enforcement on the final answer of a turn. Two checks:
+    """Grounding enforcement on the final answer of a turn:
       * the answer must cite at least one retrieved source label;
+      * figures and dates of companies must name their season, a trend answer must
+        have looked at both past years and this one (seasons.check_answer);
       * every **bold** entity bullet must name something a retrieved passage
         mentions (or say it was not found), and on list-style answers each
         entity bullet must carry its own source.
@@ -424,6 +447,12 @@ def grounding_check(request, handler):
     if uncited:
         problems.append("These list items have no source next to them: " + ", ".join(uncited)
                         + ". Cite the source label for each item.")
+    wrong = unknown_figures(answer, tool_text, question)
+    if wrong:
+        problems.append("These figures are in NO retrieved passage: " + ", ".join(wrong)
+                        + ". Copy each one again exactly as the passage writes it, commas included.")
+    turn_msgs = current_turn(history)
+    problems += check_answer(question, answer, extract_sources(turn_msgs), _tools_called(turn_msgs))
     if not problems:
         return response
 
@@ -442,7 +471,7 @@ def grounding_check(request, handler):
 
     nudge = HumanMessage(content=(
         nudge_head + " " + " ".join(problems) + " Rewrite the answer, citing the source "
-        "(e.g. source=placement_blog_2025) for each factual claim, and do not add any new facts "
+        "(e.g. Source: Internship portal 2026-27) for each factual claim, and do not add any new facts "
         "that are not in the retrieved passages."))
     _append_log({"ts": time.time(), "event": "grounding_fix", "status": "regenerated",
                  "sources": sorted(sources), "unsupported": unsupported, "uncited": uncited})
@@ -457,9 +486,13 @@ def grounding_check(request, handler):
 def _strip_response(response, final, tool_text: str, question: str = ""):
     """Response with unsupported entity bullets removed from the final message."""
     text, removed = strip_unsupported(_message_text(final), tool_text, question)
-    if not removed:
+    wrong = unknown_figures(text, tool_text, question)
+    if wrong:            # still there after the rewrite: never leave it looking certain
+        text += ("\n\n_Please check on the portal: these figures could not be matched to the records: "
+                 + ", ".join(wrong) + "._")
+    if not removed and not wrong:
         return response
-    _append_log({"ts": time.time(), "event": "grounding_strip", "removed": removed})
+    _append_log({"ts": time.time(), "event": "grounding_strip", "removed": removed, "figures": wrong})
     new_final = final.model_copy(update={"content": text})
     if isinstance(response, ModelResponse):
         return ModelResponse(result=[*response.result[:-1], new_final],

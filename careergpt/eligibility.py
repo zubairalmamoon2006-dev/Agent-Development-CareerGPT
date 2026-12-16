@@ -26,6 +26,7 @@ _MINOR_ALIASES = {
     "IEOR": ["ieor"],
     "Robotics": ["robotics"],
     "Physics": ["physics"],
+    "Statistics": ["statistics"],
 }
 _ALIAS_TO_LABEL = {a: lab for lab, al in _MINOR_ALIASES.items() for a in al}
 _ALT = "|".join(sorted((re.escape(a) for a in _ALIAS_TO_LABEL), key=len, reverse=True))

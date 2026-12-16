@@ -10,6 +10,9 @@ from functools import lru_cache
 
 from .config import (FILTER_MIN_ROWS, INTERN_MAX_JOBS, INTERN_MAX_JOBS_COMPANY,
                      INTERN_POOL_K, METADATA_FILTERS_ENABLED)
+from .eligibility import minors_in
+from .seasons import CPI_NOTE, CURRENT_SEASON, WINDOW_NOTE, window
+from .stipends import CHECK_ABOVE_INR, lakh
 from .store import _TOKEN, _query_filter_note, get_collection, search_rows
 
 # --------------------------------------------------------------------------- #
@@ -29,6 +32,9 @@ from .store import _TOKEN, _query_filter_note, get_collection, search_rows
 # --------------------------------------------------------------------------- #
 
 INTERN_KEY = "internship_companies"
+# First part of every posting's source label. List outputs carry it in the same
+# "source=... similarity=" form as search results, or the fact check sees no source.
+INTERN_SOURCE = f"Internship portal {CURRENT_SEASON}"
 _SECTION_ORDER = {"company_info": 0, "overview": 1, "eligibility_selection": 2,
                   "description": 3, "additional_info": 4}
 _ALWAYS_SECTIONS = ["overview", "eligibility_selection"]
@@ -186,13 +192,21 @@ def search_internships(query: str, max_jobs: int | None = None,
             header = header or h
             body.append(rest.strip())
         meta0 = parts[0][1][0]
+        dated = next((m for _cid, (m, _d) in parts if m.get("closes_at")), None)
         sim = f" similarity={job['sim']:.2f}" if job["sim"] is not None else " similarity=n/a"
         blocks.append(f"[{i}] source={meta0.get('source', 'unknown')}{sim}\n"
-                      + (header + "\n" if header else "") + "\n".join(body))
+                      + (header + "\n" if header else "")
+                      + (f"Internship season {CURRENT_SEASON}, {window(dated.get('opens_at'), dated['closes_at'])}\n"
+                         if dated else "")
+                      + ("CHECK: this stipend is so large that it may be the total for the whole "
+                         "internship, not one month. Say so when you quote it, unless the posting "
+                         "also gives a separate total.\n"
+                         if any((m.get("stipend_inr_month") or 0) > CHECK_ABOVE_INR for _c, (m, _d) in parts)
+                         else "") + "\n".join(body))
 
     head = (f"POSTINGS: {len(blocks)} block(s) from the 2026-27 internship portal and company "
             f"PDFs, one per posting. Overview and Eligibility & Selection are always included; "
-            f"Description / Additional Info only where they matched the query.")
+            f"Description / Additional Info only where they matched the query. {CPI_NOTE} {WINDOW_NOTE}")
     note = _query_filter_note(INTERN_KEY, applied, dropped)
     return "\n\n".join(x for x in (note, head, *blocks) if x)
 
@@ -241,7 +255,7 @@ def _matches_city(places: set[str], want: str) -> bool:
 
 
 def _list_facts(meta: dict) -> str:
-    """"Singapore, SGD 33,500/month (~INR 2,395,250), CPI 8+, apply by 2026-07-19"."""
+    """"Singapore, SGD 33,500/month (~INR 2,395,250), CPI 8+, applications in mid July 2026"."""
     facts = [meta.get("cities") or meta.get("location") or "location not stated"]
     amount, cur = meta.get("stipend_amount"), meta.get("stipend_currency")
     if amount:
@@ -253,7 +267,7 @@ def _list_facts(meta: dict) -> str:
     cpi = meta.get("cpi_cutoff")
     facts.append(f"CPI {cpi:g}+" if cpi else "no CPI cutoff listed")
     if meta.get("closes_at"):
-        facts.append(f"apply by {meta['closes_at']}")
+        facts.append(window(meta.get("opens_at"), meta["closes_at"]))
     return ", ".join(facts)
 
 
@@ -283,8 +297,8 @@ def list_internships(city: str = "") -> str:
         roles = firms.setdefault(m["company"], {})
         same = next((k for k in roles if k.split(" (")[0] == base.split(" (")[0]
                      and k.startswith(base + " (")
-                     and k.rsplit(", apply by", 1)[0] == f"{base} ({facts}".rsplit(", apply by", 1)[0]), None)
-        roles.setdefault(same or f"{base} ({facts})", []).append((base != role, m.get("closes_at") or ""))
+                     and k.rsplit(", applications", 1)[0] == f"{base} ({facts}".rsplit(", applications", 1)[0]), None)
+        roles.setdefault(same or f"{base} ({facts})", []).append((base != role, window(None, m.get("closes_at"))))
 
     lines = []
     for company, roles in firms.items():
@@ -294,21 +308,106 @@ def list_internships(city: str = "") -> str:
             extra = ""
             if any(walk_ins):
                 extra = " [walk-in only]" if all(walk_ins) else \
-                    " [also walk-in, apply by " + (max(d for w, d in copies if w) or "not stated") + "]"
+                    " [also walk-in, " + next(d for w, d in reversed(copies) if w) + "]"
             elif len(walk_ins) > 1:
                 extra = f" [{len(walk_ins)} postings]"
             shown.append(text + extra)
         lines.append(f"- {company}: " + "; ".join(shown))
 
     where = f" in '{city}'" if want else ""
-    head = (f"LIST MODE: all {len(hits)} internship postings{where} from {len(firms)} companies, "
-            f"2026-27 season (source: Internship portal 2026-27). The list is complete. If the "
+    head = (f"source={INTERN_SOURCE} similarity=n/a\n"
+            f"LIST MODE: all {len(hits)} internship postings{where} from {len(firms)} companies, "
+            f"{CURRENT_SEASON} internship season. Cite '{INTERN_SOURCE}' under each heading or next to "
+            f"each company you name. The list is complete. If the "
             f"question asks for a kind of role (quant, software, design ...), judge it from the "
             f"role names and the company, and include EVERY one that fits. For full eligibility or "
-            f"selection details of one posting, search again with the company name.")
+            f"selection details of one posting, search again with the company name. "
+            f"{CPI_NOTE} {WINDOW_NOTE}")
     if want and (want in _INDIA_PLACES or want == "delhi ncr"):
         more = sorted({m["company"] for m in metas if "pan india" in _places(m)
                        and not _matches_city(_places(m), want)})
         if more:
             head += f" Also PAN India, so possibly here too: {', '.join(more)}."
     return head + "\n\n" + "\n".join(lines)
+
+
+# --- ranking by stipend, and minors ------------------------------------------- #
+
+def rank_internships(min_inr: float = 0, top_n: int = 50) -> str:
+    """Companies of this season ranked by their highest stipend (INR a month)."""
+    col = get_collection(INTERN_KEY)
+    metas = col.get(where={"section": "overview"}, include=["metadatas"])["metadatas"] \
+        if col.count() else []
+    if not metas:
+        return f"No results: the '{INTERN_KEY}' collection is empty (data not indexed yet)."
+    firms: dict[str, list[dict]] = {}
+    for m in metas:
+        if (m.get("stipend_inr_month") or 0) >= max(min_inr, 1):
+            firms.setdefault(m["company"], []).append(m)
+    floor = f" of at least {lakh(min_inr)}/month" if min_inr else ""
+    if not firms:
+        return (f"source={INTERN_SOURCE} similarity=n/a\nSTIPEND RANKING: no {CURRENT_SEASON} "
+                f"internship posting lists a stipend{floor}. Say so; do not guess.")
+    for ms in firms.values():
+        ms.sort(key=lambda m: -m["stipend_inr_month"])
+    order = sorted(firms.items(), key=lambda kv: (-kv[1][0]["stipend_inr_month"], kv[0].lower()))
+    stated = {m["company"] for m in metas if m.get("stipend_inr_month")}
+    unstated = len({m["company"] for m in metas} - stated)
+    shown = order[:max(1, top_n)]
+    lines = []
+    for i, (company, ms) in enumerate(shown, 1):
+        groups: dict[str, list[str]] = {}           # same figure for several roles: once
+        for m in ms:
+            fig = f"{m['stipend_currency']} {m['stipend_amount']:,.0f}/month"
+            if m["stipend_currency"] != "INR":
+                fig += f" (about {lakh(m['stipend_inr_month'])}/month)"
+            if m["stipend_inr_month"] > CHECK_ABOVE_INR:
+                fig += " [CHECK]"
+            role = _WALK_IN.sub("", m.get("role", "role not stated"))
+            if role not in groups.setdefault(fig, []):
+                groups[fig].append(role)
+        lines.append(f"{i}. {company}: " + "; ".join(
+            f"{fig} for {', '.join(rs[:3])}" + (f" +{len(rs) - 3} more roles" if len(rs) > 3 else "")
+            for fig, rs in list(groups.items())[:3]) + (
+                f"; +{len(groups) - 3} lower stipends" if len(groups) > 3 else ""))
+    return (f"source={INTERN_SOURCE} similarity=n/a\n"
+            f"STIPEND RANKING, internship season {CURRENT_SEASON}: {len(order)} companies have a stipend{floor}, "
+            f"ranked by each company's highest one; showing {len(shown)} of {len(order)}"
+            + (" (tell the student how many more there are)" if len(shown) < len(order) else "") + ". "
+            + (f"{unstated} companies state no stipend. " if unstated else "")
+            + "Keep this order, quote the original figure and "
+            "give the rupee value of foreign ones as approximate. [CHECK] = labelled per month on the portal "
+            "but so large that it may be the total for the whole internship: say so. Stipends can differ by "
+            "degree; this is the highest. For earlier years or growth, compare with "
+            "search_placement_blogs(rank_by_stipend=true, year=...).\n" + "\n".join(lines))
+
+
+def internships_by_minor(minors: set[str]) -> str:
+    """This season's postings whose eligibility text admits one of `minors`."""
+    col = get_collection(INTERN_KEY)
+    got = col.get(where={"section": "eligibility_selection"}, include=["documents", "metadatas"]) \
+        if col.count() else {"documents": [], "metadatas": []}
+    if not got["documents"]:
+        return f"No results: the '{INTERN_KEY}' collection is empty (data not indexed yet)."
+    lines = []
+    for doc, m in sorted(zip(got["documents"], got["metadatas"]),
+                         key=lambda x: (x[1]["company"], x[1].get("role", ""))):
+        text = " ".join(_split_intern_header(doc)[1].split())      # the PDFs wrap mid-sentence
+        at = re.search(r"(?:Open for|Students from|- )[^:]{0,40}?(?:(?!Open for|Students from| - ).){0,400}?"
+                       r"\bminors?\b(?:\s+in(?:\s+\w+){1,3})?", text, re.I)
+        line = at.group(0) if at else ""
+        found = minors_in(line)
+        if line and re.search(r"\bc-? ?minds\b", line, re.I):    # "C-MInDS, CSE or Statistics minor"
+            found.add("DS")
+        if found & minors:
+            lines.append(f"- {m['company']}: {m.get('role', '?')} ({m.get('cities') or 'location not stated'}); "
+                         f"minors accepted: {', '.join(sorted(found))}. Posting says: \"{line[:400]}\"")
+    label = " or ".join(sorted(minors))
+    head = f"source={INTERN_SOURCE} similarity=n/a\nMINOR ELIGIBILITY, internship season {CURRENT_SEASON}: "
+    if not lines:
+        return head + (f"no posting mentions the {label} minor. Most postings never mention minors, so this "
+                       f"means 'not given', not 'not allowed'. Say so; suggest asking the placement office "
+                       f"or seniors.")
+    return (head + f"{len(lines)} postings name the {label} minor in their eligibility text. Name every one. The "
+            f"other postings do not mention this minor: for them it is 'not given', not 'not allowed'. "
+            f"For earlier years use search_placement_blogs(eligible_minor=...).\n" + "\n".join(lines))

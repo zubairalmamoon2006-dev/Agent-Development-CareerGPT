@@ -87,6 +87,11 @@ LIST_MAX_COMPANIES = int(os.getenv("LIST_MAX_COMPANIES", "25"))
 LIST_SNIPPET_CHARS = int(os.getenv("LIST_SNIPPET_CHARS", "450"))
 
 
+# The season in the internship / placement tools, and the oldest season in the blogs.
+# Change CURRENT_SEASON when next year's postings are loaded (see seasons.py).
+CURRENT_SEASON = os.getenv("CURRENT_SEASON", "2026-27")
+BLOG_FIRST_YEAR = 2023
+
 # Internship postings (internships.search_internships): a posting is split into 2-12
 # section chunks (overview, eligibility_selection, description parts,
 # additional_info). The search pulls INTERN_POOL_K chunks, groups them by posting
