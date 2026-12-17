@@ -401,7 +401,7 @@ def internships_by_minor(minors: set[str]) -> str:
             found.add("DS")
         if found & minors:
             lines.append(f"- {m['company']}: {m.get('role', '?')} ({m.get('cities') or 'location not stated'}); "
-                         f"minors accepted: {', '.join(sorted(found))}. Posting says: \"{line[:400]}\"")
+                         f"open to minors: {', '.join(sorted(found))}. Posting says: \"{line[:400]}\"")
     label = " or ".join(sorted(minors))
     head = f"source={INTERN_SOURCE} similarity=n/a\nMINOR ELIGIBILITY, internship season {CURRENT_SEASON}: "
     if not lines:
@@ -409,5 +409,6 @@ def internships_by_minor(minors: set[str]) -> str:
                        f"means 'not given', not 'not allowed'. Say so; suggest asking the placement office "
                        f"or seniors.")
     return (head + f"{len(lines)} postings name the {label} minor in their eligibility text. Name every one. The "
+            f"minor makes students eligible to APPLY; never write that they were 'accepted'. The "
             f"other postings do not mention this minor: for them it is 'not given', not 'not allowed'. "
             f"For earlier years use search_placement_blogs(eligible_minor=...).\n" + "\n".join(lines))

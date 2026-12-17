@@ -85,6 +85,26 @@ def citation_keys(sources: set[str]) -> set[str]:
     return keys
 
 
+_BLOG_LABEL = re.compile(r"placement_blog_(\d{4}-\d{2})$")
+_BLOG_NAMED = re.compile(r"placement blogs?\b([^\n]{0,120})")
+
+
+def source_cited(source: str, text: str) -> bool:
+    """Is this source label named in the text? The prompt asks for readable names, so
+    the blogs' label placement_blog_2025-26 is usually written "Past placement blogs
+    2025-26" (or "... 2023-24, 2024-25"); with no year at all, any blog year counts."""
+    low = re.sub(r"[\u2010-\u2015]", "-", (text or "").lower())
+    if any(k.lower() in low for k in citation_keys({source})):
+        return True
+    m = _BLOG_LABEL.match(source)
+    if not m:
+        return False
+    if f"{m.group(1)} placement blog" in low:
+        return True
+    return any(m.group(1) in after or not re.search(r"\d{4}-\d{2}", after)
+               for after in _BLOG_NAMED.findall(low))
+
+
 def current_turn(messages) -> list:
     """Messages after the latest human message: this turn's tool calls and results.
     Session history is kept across turns, so the whole list holds every earlier
@@ -100,14 +120,13 @@ def answer_sources(messages, answer: str) -> set[str]:
     earlier-turn source the answer names in full. Not every label in the session."""
     turn = extract_sources(current_turn(messages))
     a = (answer or "").lower()
-    cited = {s for s in turn if any(k.lower() in a for k in citation_keys({s}))}
+    cited = {s for s in turn if source_cited(s, a)}
     earlier = {s for s in extract_sources(messages) - turn if s.lower() in a}
     return (cited or turn) | earlier
 
 
 def answer_cites(answer: str, sources: set[str]) -> bool:
-    a = (answer or "").lower()
-    return any(k.lower() in a for k in citation_keys(sources))
+    return any(source_cited(s, answer) for s in sources)
 
 
 # --------------------------------------------------------------------------- #
@@ -298,7 +317,8 @@ def unsupported_entities(answer: str, tool_text: str, question: str = "",
 
 def _cites(text: str, sources: set[str]) -> bool:
     t = _norm(text)
-    return any(_norm(k) and _norm(k) in t for k in citation_keys(sources))
+    return (any(_norm(k) and _norm(k) in t for k in citation_keys(sources))
+            or any(source_cited(s, text) for s in sources))
 
 
 def uncited_entity_bullets(answer: str, sources: set[str], question: str = "",

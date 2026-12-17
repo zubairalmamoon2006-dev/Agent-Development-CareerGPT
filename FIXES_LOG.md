@@ -187,3 +187,25 @@ Last audited against the code: 2026-12-09 (94 tests pass).
 - **Fix:** labels starting with "Placement portal" or "Internship portal" get their own group and icon, checked before the other rules.
 - **Files:** `frontend/src/app/components/ChatArea.tsx`
 - **Status:** on branch `2-tools-added`, not yet in `main`. Frontend build passes.
+
+## 17. CS / C-MInDS minor list missed 24 of 44 companies
+
+- **Date:** 2026-12-17
+- **Query / problem:** "all the companies that put an eligibility criteria of having a CMinDS minor or CS Minor ... during internships" returned 20 companies. All were correct, but Toast (2026-27) and 23 companies that appear only in 2024-25 or 2023-24 were missing, and it said they "accepted" students.
+- **Root cause:** the model chose `year="2025-26"` although no year was named, and `eligible_minor="DS"` for the portal although both minors were named. The per-question note did not give the arguments.
+- **Fix:** the note now gives the exact calls: both minors when both (or none) are named, every season when no year is named. Roles in the blogs list are shown under their own year. Wording is "open to" / "eligible to apply".
+- **Files:** `careergpt/{seasons,eligibility,internships,prompts}.py`, `tests/test_combined_tools.py`
+- **Evidence:** the same question asked 3 times with `gemini-3.5-flash-lite` named all 44 companies each time (Samsung Research Institute Delhi appears as "SRI Delhi" in some). Full list: `issues/2026-12-17-minor-eligibility-incomplete.md`.
+- **Status:** on branch `2-tools-added`, not yet in `main`.
+
+## 18. "Sources used" left out the blogs
+
+- **Date:** 2026-12-17
+- **Query / problem:** the answer in entry 17 cited "Past placement blogs 2025-26", but the footer listed only the internship portal.
+- **Root cause:** the code looked for the raw label `placement_blog_2025-26`. The fact check had the same mismatch, so it reported cited companies as uncited and forced a rewrite.
+- **Fix:** `source_cited()` accepts the readable blog name with its year or years; the footer and the fact check both use it.
+- **Files:** `careergpt/middleware.py`, `tests/test_combined_tools.py`
+- **Evidence:** 155 offline tests pass; in the 3 live runs the footer sources were the portal and all three blog years.
+- **Status:** on branch `2-tools-added`, not yet in `main`.
+
+Longer write-ups of entries 16 to 18 are in the `issues/` folder.

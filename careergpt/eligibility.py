@@ -116,7 +116,9 @@ def find_by_minor(minors: set[str], domain: str | None = None,
         g["domains"].add(m.get("domain") or "?")
         if m.get("role"):
             g["roles"].add(m["role"])
-        g["open_for"].add(re.sub(r"\s+", " ", m["open_for"].replace("\xa0", " ")).strip())
+        of = re.sub(r"\s+", " ", m["open_for"].replace("\xa0", " ")).strip()
+        g["open_for"].add(of)
+        g["by_year"].add((m.get("year") or "?", m.get("role") or "role not stated", of))
         g["sources"].add(m.get("source") or "unknown")
         if m.get("url"):
             g["urls"].add(m["url"])
@@ -147,7 +149,8 @@ def format_by_minor(minors: set[str], domain: str | None = None,
         f"({scope}). {len(groups)} distinct companies admit students with a {label} minor. "
         f"This is the COMPLETE list: name every company below (grouped by category), and do "
         f"not add any that are not listed. 'Open For' says who may APPLY: a minor makes "
-        f"students outside the listed branches eligible; it is not a shortlisting cutoff.",
+        f"students outside the listed branches eligible; it is not a shortlisting cutoff. Write "
+        f"'open to' or 'eligible to apply', never 'accepted'. Give each role under its own year.",
     ]
     by_cat = defaultdict(list)
     for ck, g in groups.items():
@@ -165,7 +168,9 @@ def format_by_minor(minors: set[str], domain: str | None = None,
                 f"[{i}] company={min(g['names'], key=len)} {src}\n"
                 f"Years: {', '.join(sorted(g['years']))} | {'/'.join(sorted(g['domains']))} | "
                 f"minor matched: {', '.join(sorted(g['minors']))}\n"
-                f"Roles: {_clip(g['roles'], 4)}\n"
-                f"Open For: {_clip(g['open_for'], 2)}"
+                + "\n".join(
+                    f"{y}: Roles: {_clip({r for yy, r, _ in g['by_year'] if yy == y}, 4)} | "
+                    f"Open For: {_clip({o for yy, _, o in g['by_year'] if yy == y}, 2)}"
+                    for y in sorted(g["years"], reverse=True))
             )
     return "\n".join(lines)

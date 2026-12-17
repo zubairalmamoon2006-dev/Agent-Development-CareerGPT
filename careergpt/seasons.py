@@ -77,6 +77,21 @@ _RULE = re.compile(r"\b(?:rules?|polic(?:y|ies)|allowed|permitted|penalt(?:y|ies
                    r"eligible to (?:register|sit))\b", re.I)
 
 
+def minor_choices(question: str) -> list[str]:
+    """eligible_minor values that cover the minors named in the question.
+
+    "CMinDS minor or CS minor" -> ["CS or DS"]; a question that says only "minor"
+    also gets both, since those are the two minors the postings name most."""
+    from .eligibility import minors_in
+    q = re.sub(r"\s*(?:,|&|\band\b)\s*", " or ", question or "", flags=re.I)
+    named = minors_in(q)
+    if re.search(r"\bc-? ?minds\b", q, re.I):
+        named.add("DS")
+    if not named or {"CS", "DS"} <= named:
+        return ["CS or DS"] + sorted(named - {"CS", "DS"})
+    return sorted(named)
+
+
 @dataclass
 class Reading:
     current: bool = False
@@ -178,7 +193,8 @@ def turn_note(question: str) -> str:
     if r.rule:
         out.append("Looks rule based: call search_institute_policies and put the institute rule first. "
                    "Anything a posting or blog says differently goes below it, marked as that source's own.")
-    if firms or r.pay or r.cpi or r.trend or r.minor or r.years:
+    list_by_minor = r.minor and not firms          # its own line below names the calls
+    if (firms or r.pay or r.cpi or r.trend or r.years) and not list_by_minor:
         want = []
         if r.current:
             want.append(f"{CURRENT_SEASON}: " + " and ".join(_tool(t) for t in tracks))
@@ -190,6 +206,7 @@ def turn_note(question: str) -> str:
                         + ("" if r.tracks else ", once with 'internship' and once with 'placement'") + ")")
         if want:
             out.append("Where the seasons are: " + "; ".join(want) + ".")
+    if r.years:
         gone = [y for y in r.years if y < PAST_SEASONS[0]]
         if gone:
             out.append(f"No records exist for {', '.join(gone)} (oldest is {PAST_SEASONS[0]}): say so.")
@@ -219,9 +236,26 @@ def turn_note(question: str) -> str:
         out.append("CPI: when no cutoff is listed, say the portal lists none, that this does not mean low "
                    "CPIs get selected, and suggest asking seniors who applied.")
     if r.minor:
-        out.append("Minors: internships 2026-27 via search_internship_companies(eligible_minor=...); past "
-                   "years via search_placement_blogs(eligible_minor=...). The 2026-27 placement postings do "
-                   "not mention minors: say it is not given.")
+        # No year named: every season counts. The model used to pick one year and one
+        # minor by itself and lost 24 of 44 companies (FIXES_LOG #17).
+        calls, held = [], [y for y in r.past if y in PAST_SEASONS]
+        for m in minor_choices(question):
+            if r.current and "internship" in tracks:
+                calls.append(f"search_internship_companies(eligible_minor=\"{m}\") for {CURRENT_SEASON}")
+            if m != "Statistics" and (held or not r.years):
+                dom = f", domain=\"{tracks[0]}\"" if len(tracks) == 1 else ""
+                for y in held or [""]:
+                    calls.append(f"search_placement_blogs(eligible_minor=\"{m}\"{dom}, year=\"{y}\") for "
+                                 + (y or f"all of {', '.join(PAST_SEASONS)} at once"))
+        if calls:
+            out.append("If the student asks which companies take a minor, "
+                       + ("no year was named, so cover EVERY season: " if not r.years else "")
+                       + "make all of these calls, with these arguments: " + "; ".join(calls)
+                       + ". Then name every company they return, under its season.")
+        out.append("Minors decide who may APPLY: write 'open to' or 'eligible to apply', never that the "
+                   "company 'accepted' or 'selected' these students.")
+        if r.current and "placement" in tracks:
+            out.append(f"The {CURRENT_SEASON} placement postings do not mention minors: say it is not given.")
     if r.future or (r.deadline and (firms or r.tracks)):
         out.append("Dates of companies: give the window in months, name the season, and say to expect a "
                    "similar window next season. Official institute deadlines stay exact.")

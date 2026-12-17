@@ -254,3 +254,61 @@ def test_policies_have_their_own_client():
     st.upsert_passages("policies", [{"id": "own-client", "text": "PPO rule text", "source": "Policy X"}])
     assert st.get_collection("policies").count() == n + 1
     st.get_collection("policies").delete(ids=["own-client"])
+
+
+# --- minor questions (FIXES_LOG #17) and the blogs' readable label (#18) ------- #
+
+def test_minor_question_covers_every_season_and_both_minors(small_list):
+    q = ("give me the list of all the companies that put an eligibility criteria of having a CMinDS minor "
+         "or CS Minor for non-curcuital branches during internships?")
+    n = turn_note(q)
+    assert 'search_internship_companies(eligible_minor="CS or DS")' in n
+    assert 'search_placement_blogs(eligible_minor="CS or DS", domain="internship", year="")' in n
+    assert "EVERY season" in n and "2023-24, 2024-25, 2025-26" in n and "eligible to apply" in n
+    assert "placement postings do not mention minors" not in n
+
+
+def test_minor_question_keeps_the_year_and_minor_named(small_list):
+    n = turn_note("Which internships accepted a DS minor last year?")
+    assert 'eligible_minor="DS", domain="internship", year="2025-26"' in n
+    assert "search_internship_companies(" not in n and "EVERY season" not in n
+    n = turn_note("Which internships take a CS minor this season?")
+    assert 'search_internship_companies(eligible_minor="CS")' in n and "search_placement_blogs(" not in n
+
+
+def test_minor_choices():
+    from careergpt.seasons import minor_choices
+    assert minor_choices("CS and C-MInDS minor") == ["CS or DS"]
+    assert minor_choices("which firms take students with a minor?") == ["CS or DS"]
+    assert minor_choices("open to C-MInDS students") == ["DS"]
+    assert minor_choices("IEOR minor") == ["IEOR"]
+
+
+def test_readable_blog_label_counts_as_the_source():
+    from langchain_core.messages import HumanMessage, ToolMessage
+    from careergpt.middleware import answer_sources, source_cited, uncited_entity_bullets
+    b25, b24, portal = "placement_blog_2025-26", "placement_blog_2024-25", "Internship portal 2026-27"
+    assert source_cited(b25, "Source: Past placement blogs 2025-26")
+    assert not source_cited(b24, "Source: Past placement blogs 2025-26")
+    assert source_cited(b24, "Past placement blogs 2023-24, 2024\u201325") and source_cited(b24, "past placement blogs")
+    assert not source_cited(b25, "ask your placement office")
+    msgs = [HumanMessage("q"), ToolMessage(f"[1] source={b25} similarity=0.5\nx", tool_call_id="a"),
+            ToolMessage(f"source={portal} similarity=n/a\ny", tool_call_id="b")]
+    ans = ("- **Atlassian**: intern \u2014 Source: Past placement blogs 2025-26\n"
+           "- **Bloomberg**: intern \u2014 Source: Past placement blogs 2025-26\n"
+           "- **Toast**: intern \u2014 Source: Internship portal 2026-27")
+    assert answer_sources(msgs, ans) == {b25, portal}
+    known = frozenset({"atlassian", "bloomberg", "toast"})
+    assert uncited_entity_bullets(ans, {b25, portal}, "", known) == []
+
+
+def test_blog_minor_list_keeps_roles_under_their_year(monkeypatch):
+    import careergpt.eligibility as el
+    of = "all students with CS or DS minor"
+    monkeypatch.setattr(el, "_profile_rows", lambda: [
+        {"company": "Firm", "role": r, "domain": "internship", "year": y, "open_for": of,
+         "source": f"placement_blog_{y}"} for r, y in (("Analyst", "2023-24"), ("Scientist", "2025-26"))])
+    monkeypatch.setattr(el, "get_collection", lambda k: SimpleNamespace(count=lambda: 2))
+    out = el.format_by_minor({"CS", "DS"}, "internship")
+    assert "2025-26: Roles: Scientist |" in out and "2023-24: Roles: Analyst |" in out
+    assert "eligible to apply" in out
