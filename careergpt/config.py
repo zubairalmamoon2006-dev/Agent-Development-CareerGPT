@@ -62,16 +62,45 @@ EMBED_DEVICE = os.getenv("EMBED_DEVICE", "cpu")
 TOP_K = int(os.getenv("TOP_K", "5"))
 # Per-collection override of TOP_K: TOP_K_<COLLECTION> (e.g. TOP_K_RESUMES=10).
 # Resumes default to 10 (2026-12-08): resume patterns are spread across many
-# short entries, so the agent sees twice as many; the other collections use TOP_K.
+# short entries, so the agent sees twice as many. Blogs also default to 10
+# (2026-12-08): ~28.5k chunks spread over ~2.7k companies, and top-5 named only
+# 3 firms for "which quant firms offer internships?". The other collections use TOP_K.
+_TOP_K_DEFAULTS = {"resumes": 10, "blogs": 10}
 TOP_K_BY_COLLECTION = {
-    key: int(os.getenv(f"TOP_K_{key.upper()}", "10" if key == "resumes" else str(TOP_K)))
+    key: int(os.getenv(f"TOP_K_{key.upper()}", str(_TOP_K_DEFAULTS.get(key, TOP_K))))
     for key in COLLECTIONS
 }
+# List mode of search_placement_blogs ("which firms ...", "list all ..."): pull a
+# wide pool of blog chunks, then keep the best chunk per company so one firm with
+# many posts cannot crowd the others out. On "quantitative trading firms offering
+# internships" a 100-chunk pool holds 28 distinct companies (Jane Street, IMC,
+# HRT, Tower, Graviton, Citadel, ...) where top-5 held 3.
+LIST_POOL_K = int(os.getenv("LIST_POOL_K", "100"))
+LIST_MAX_COMPANIES = int(os.getenv("LIST_MAX_COMPANIES", "25"))
+# Characters of each company's chunk shown in list mode (the header lines with
+# company, post type, role, year and stipend come first in every blog chunk).
+LIST_SNIPPET_CHARS = int(os.getenv("LIST_SNIPPET_CHARS", "450"))
 
 
 def top_k_for(key: str) -> int:
     """Chunks returned per search for one collection (see TOP_K_BY_COLLECTION)."""
     return TOP_K_BY_COLLECTION.get(key, TOP_K)
+# --- resume tool only (careergpt/resume_search.py) ------------------------- #
+# "1" (default) = the resume tool filters on metadata (company, domain, section,
+# internship/placement, cycle, department, year of internship), relaxes filters
+# when too few rows match, groups results by resume and expands short forms.
+# "0" = the old plain similarity search for resumes. Other collections never
+# use this path.
+RESUME_SMART_ENABLED = os.getenv("RESUME_SMART_ENABLED", "1").strip().lower() in ("1", "true", "yes")
+# Detect company / domain / section from the query text when the model did not
+# pass them as tool arguments (also what the free eval gate exercises).
+RESUME_AUTO_FILTERS = os.getenv("RESUME_AUTO_FILTERS", "1").strip().lower() in ("1", "true", "yes")
+# Candidates ranked inside the filtered set before grouping by resume.
+RESUME_POOL_K = int(os.getenv("RESUME_POOL_K", "30"))
+# At most this many chunks from one resume in a single result.
+RESUME_MAX_PER_RESUME = int(os.getenv("RESUME_MAX_PER_RESUME", "2"))
+# Company / short-form alias table (built from the resume data, reviewed 2026-12-08).
+RESUME_ALIASES_PATH = _resolve(os.getenv("RESUME_ALIASES_PATH", "./careergpt/data/resume_aliases.json"))
 # Hybrid search: a BM25 keyword channel that REORDERS the vector channel's own
 # top-k (RRF). The returned set is always vector's top-k, so recall@k cannot
 # change — only the order. "0" = pure vector (the pre-hybrid behaviour), "1" =

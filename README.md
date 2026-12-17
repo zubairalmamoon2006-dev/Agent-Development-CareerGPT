@@ -58,7 +58,10 @@ cd frontend; npm i; npm run dev # terminal 2 → http://localhost:5173
 | `EMBED_MODEL` | `BAAI/bge-base-en-v1.5` | Embedding model — **must match at index and query time** (rollback: `all-MiniLM-L6-v2` with `CHROMA_DIR=./chroma_db`) |
 | `CHROMA_DIR` | `./chroma_db_bge` | Chroma persistence dir, anchored at repo root (768-dim BGE index; `./chroma_db` is the old 384-dim MiniLM index) |
 | `TOP_K` | `5` | Chunks returned per search |
-| `TOP_K_RESUMES` | `10` | Chunks returned per resume search (any collection can be overridden the same way: `TOP_K_POLICIES`, `TOP_K_BOOKLETS`, `TOP_K_BLOGS`, default `TOP_K`) |
+| `TOP_K_RESUMES` / `TOP_K_BLOGS` | `10` / `10` | Chunks returned per resume / blog search (any collection can be overridden the same way: `TOP_K_POLICIES`, `TOP_K_BOOKLETS`, default `TOP_K`) |
+| `LIST_POOL_K` | `100` | List mode of `search_placement_blogs` (`list_all=true`, for "which firms ..." questions): blog chunks searched before de-duplicating by company |
+| `LIST_MAX_COMPANIES` | `25` | List mode: most distinct companies returned (best chunk each) |
+| `LIST_SNIPPET_CHARS` | `450` | List mode: characters of each company's chunk shown to the model |
 | `HYBRID_ENABLED` | `0` | `1` = BM25 keyword channel **reorders** vector's top-k (reciprocal rank fusion) — same chunks, better order; `0` = pure vector |
 | `QUERY_PREFIX_ENABLED` | `0` | `1` = prepend the model's query instruction (BGE's "Represent this sentence…" prefix); `0` = plain query, which scored better for BGE. No effect on MiniLM |
 | `TOOL_LOG_PATH` | `./logs/tool_calls.jsonl` | Tool-call audit log |
@@ -134,6 +137,30 @@ explicitly hands timelines off. Getting this wrong was a real defect — see
 [`b545ff3`](#decision-log).
 
 ---
+
+### Resume search (search_resume_patterns)
+
+The resume tool does more than a plain similarity search
+(`careergpt/resume_search.py`; the other three search tools are unchanged):
+
+- **Filters as tool arguments**: `company`, `recruitment_type`, `recruitment_cycle`,
+  `department`, `entry_type`, `domain`, `year_of_internship`. Gemini fills the ones the
+  student asked about; when it leaves them empty, company / domain / section are detected
+  from the query text (`RESUME_AUTO_FILTERS=1`).
+- **Company names** go through `careergpt/data/resume_aliases.json`: short forms
+  (Amex, GS, Quad Eye), misspellings (fuzzy match) and every spelling of a company in the
+  data ("American express", "AEIPL") resolve to one canonical name, then to all raw
+  `recruitment_company` labels in the collection. Nothing needs re-ingesting.
+- **Fallback**: if fewer than k chunks match every filter, all matches are returned and the
+  rest is filled from a search with the least important filter dropped (marked as broader).
+- **Grouping**: the best `RESUME_POOL_K` (30) chunks in the filtered set are ranked, at most
+  `RESUME_MAX_PER_RESUME` (2) per resume are kept, and the output is grouped by resume with
+  its labels (internship/placement, cycle, domain, company, department).
+- **Short forms** the resume text spells out (MI -> Mood Indigo, KVPY, WnCC ...) are added to
+  the query.
+
+`RESUME_SMART_ENABLED=0` restores the old plain search. Compare on the free gate:
+`RESUME_SMART_ENABLED=0 python eval/resume_gate.py` vs `python eval/resume_gate.py`.
 
 ## Data contract (for the data collection / indexing team)
 

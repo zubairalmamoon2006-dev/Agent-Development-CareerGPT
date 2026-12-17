@@ -1,0 +1,944 @@
+{
+ "version": "2026-12-08",
+ "note": "Resume-search alias tables. companies: canonical -> recruitment_company labels as written in the data. company_aliases: short form -> canonical companies. term_aliases: short form -> full name added to the search query. Two-letter aliases only match when typed in capitals.",
+ "companies": {
+  "AMD": [
+   "AMD"
+  ],
+  "APTIV": [
+   "APTIV"
+  ],
+  "AWL Japan": [
+   "AWL Japan",
+   "AWL, Japan"
+  ],
+  "Abacus.AI": [
+   "Abacus.AI"
+  ],
+  "Accenture": [
+   "Accenture"
+  ],
+  "Adani renewables": [
+   "Adani renewables"
+  ],
+  "Adobe": [
+   "Adobe"
+  ],
+  "Air India": [
+   "Air India"
+  ],
+  "Airbound": [
+   "Airbound"
+  ],
+  "Airbus": [
+   "Airbus"
+  ],
+  "Akasa Airlines": [
+   "Akasa Airlines"
+  ],
+  "Alloan": [
+   "Alloan"
+  ],
+  "Alvarez & Marsal": [
+   "Alvarez & Marsal",
+   "Alvarez and Marsal"
+  ],
+  "Amazon": [
+   "Amazon"
+  ],
+  "American Express": [
+   "American Express",
+   "American Express India Pvt. Ltd. (AEIPL)",
+   "American express"
+  ],
+  "Analog Devices": [
+   "Analog Devices"
+  ],
+  "Apollo Global Management": [
+   "Apollo Global Management"
+  ],
+  "Apple": [
+   "Apple"
+  ],
+  "Applied Materials": [
+   "Applied Materials"
+  ],
+  "Arpwood Capital": [
+   "Arpwood Capital"
+  ],
+  "Arthur D Little": [
+   "Arthur D Little"
+  ],
+  "Asia Index Pvt. Ltd. - Bombay Stock Exchange": [
+   "Asia Index Pvt. Ltd. - Bombay Stock Exchange"
+  ],
+  "AspectRatio": [
+   "AspectRatio"
+  ],
+  "Atlassian": [
+   "Atlassian"
+  ],
+  "Aurora Energy Research": [
+   "Aurora Energy Research"
+  ],
+  "AuxoAI": [
+   "Auxo AI",
+   "AuxoAI"
+  ],
+  "Avendus": [
+   "Avendus"
+  ],
+  "Axis AMC": [
+   "Axis AMC"
+  ],
+  "Axis Bank": [
+   "Axis Bank"
+  ],
+  "Axtria": [
+   "Axtria"
+  ],
+  "Axxela": [
+   "Axxela",
+   "Axxela Research & Analytics Pvt. Ltd"
+  ],
+  "BASF": [
+   "BASF Germany",
+   "BASF SE"
+  ],
+  "Bain & Company": [
+   "Bain & Co",
+   "Bain & Company"
+  ],
+  "Bajaj Auto": [
+   "Bajaj Auto"
+  ],
+  "Barclays": [
+   "Barclays"
+  ],
+  "Baring Private Equity": [
+   "Baring Private Equity"
+  ],
+  "Bernstein": [
+   "Bernstein"
+  ],
+  "Bharat Petroleum (BPCL)": [
+   "BPCL",
+   "Bharat Petroleum Corporation Limited"
+  ],
+  "Bintix waste research": [
+   "Bintix waste research"
+  ],
+  "Blackstone": [
+   "Blackstone"
+  ],
+  "Blinkit": [
+   "Blinkit"
+  ],
+  "Boston Consulting Group": [
+   "BCG",
+   "Boston Consulting Group"
+  ],
+  "BrowserStack": [
+   "BrowserStack"
+  ],
+  "CAMS": [
+   "CAMS"
+  ],
+  "CSIR - NAL": [
+   "CSIR - NAL"
+  ],
+  "Calculus Carbon": [
+   "Calculus Carbon"
+  ],
+  "CashFlo": [
+   "mCaffiene, CashFlo"
+  ],
+  "Citadel": [
+   "Citadel"
+  ],
+  "Citadel Securities": [
+   "Citadel Securities"
+  ],
+  "Citi": [
+   "Citi",
+   "Citi (IT Role)"
+  ],
+  "Clarity Bio Systems": [
+   "Clarity Bio Systems"
+  ],
+  "Cleanmax Enviro Energy Solutions Pvt. Ltd": [
+   "Cleanmax Enviro Energy Solutions Pvt. Ltd"
+  ],
+  "Cohesity": [
+   "Cohesity"
+  ],
+  "Cornell University": [
+   "Cornell University"
+  ],
+  "Crisil": [
+   "Crisil"
+  ],
+  "D. E. Shaw": [
+   "D.E. Shaw and Co",
+   "DE Shaw"
+  ],
+  "DBS Bank": [
+   "DBS Bank"
+  ],
+  "Da Vinci Derivatives": [
+   "Da Vinci Derivatives"
+  ],
+  "Databricks": [
+   "Databricks"
+  ],
+  "Deutsche Bank": [
+   "Deutsche Bank",
+   "Deutsche Bank (Software Role)"
+  ],
+  "Dolat Capital": [
+   "Dolat Capital"
+  ],
+  "Dozee": [
+   "Dozee"
+  ],
+  "Dr. Reddy's Laboratories": [
+   "Dr Reddy_s Laboratory",
+   "Dr Reddy_s laboratories"
+  ],
+  "EXL Service": [
+   "EXL Service",
+   "EXL services"
+  ],
+  "EY-Parthenon": [
+   "EY Parthenon"
+  ],
+  "Ecofy Finance Private Limited": [
+   "Ecofy Finance Private Limited"
+  ],
+  "Ekaa Care": [
+   "Ekaa Care"
+  ],
+  "Elevation Capital": [
+   "Elevation Capital"
+  ],
+  "Ernst & Young": [
+   "Ernst & Young"
+  ],
+  "Evolvence India": [
+   "Evolvence India"
+  ],
+  "Experion Developers": [
+   "Experion Developers Pvt Ltd",
+   "L&T Construction, Experion Developer_s Pvt. Ltd"
+  ],
+  "FSG Advisory": [
+   "FSG Advisory",
+   "FSG Advisory Services Pvt. Ltd"
+  ],
+  "FedEx": [
+   "FedEx"
+  ],
+  "Ffreedom App (Subision Holding Private ltd)": [
+   "Ffreedom App (Subision Holding Private ltd)"
+  ],
+  "FinMechanics": [
+   "FinMechanics",
+   "Finmechanics"
+  ],
+  "Finarb": [
+   "Finarb"
+  ],
+  "First ESCO India pvt Ltd": [
+   "First ESCO India pvt Ltd"
+  ],
+  "Flipkart": [
+   "Flipkart"
+  ],
+  "Flow Traders": [
+   "Flow Traders"
+  ],
+  "Formee Holdings": [
+   "Formee Holdings"
+  ],
+  "Fourth Partner Energy": [
+   "Fourth Partner Energy"
+  ],
+  "Fractal Analytics": [
+   "Fractal",
+   "Fractal AI",
+   "Fractal Analytics",
+   "Fractal.ai"
+  ],
+  "Frontrol Incorporation": [
+   "Frontrol Incorporation"
+  ],
+  "Futures First": [
+   "Futures First"
+  ],
+  "GMM Pfaudler": [
+   "GMM Pfaudler"
+  ],
+  "Games 24_7": [
+   "Games 24_7"
+  ],
+  "Geminus Tech": [
+   "Geminus Tech",
+   "Geminus tech"
+  ],
+  "Globallogic": [
+   "Globallogic"
+  ],
+  "Goldman Sachs": [
+   "Goldman Sachs",
+   "Goldman Sachs (Software Role)"
+  ],
+  "Google": [
+   "Google",
+   "Google India"
+  ],
+  "Graviton Research Capital": [
+   "Graviton",
+   "Graviton LLP",
+   "Graviton Research Capital"
+  ],
+  "Hilti Technological Solutions": [
+   "Hilti Technological Solutions"
+  ],
+  "Hindustan Unilever": [
+   "Hindustan Unilever"
+  ],
+  "Hitachi Energy": [
+   "Hitachi Energy"
+  ],
+  "Honda": [
+   "Honda",
+   "Honda R&D"
+  ],
+  "Hornbill Capital": [
+   "Hornbill Capital"
+  ],
+  "Hushh.AI": [
+   "Hushh.AI"
+  ],
+  "ICICI Bank": [
+   "ICICI",
+   "ICICI BANK"
+  ],
+  "ICICI Lombard GIC": [
+   "ICICI Lombard GIC"
+  ],
+  "ICICI Prudential": [
+   "ICICI Prudential"
+  ],
+  "IDFC First Bank": [
+   "IDFC",
+   "IDFC First Bank"
+  ],
+  "IEEFA": [
+   "IEEFA"
+  ],
+  "IHI Corporation": [
+   "IHI Corporation"
+  ],
+  "IMC Trading": [
+   "IMC",
+   "IMC TRADING",
+   "IMC Trading"
+  ],
+  "ITC": [
+   "ITC",
+   "ITC Ltd"
+  ],
+  "Idfy-Baldor Technologies": [
+   "Idfy-Baldor Technologies"
+  ],
+  "IndusInd": [
+   "IndusInd"
+  ],
+  "JSW": [
+   "JSW",
+   "JSW Steel"
+  ],
+  "Jaguar Land Rover": [
+   "Jaguar Land Rover"
+  ],
+  "Jane Street": [
+   "Jane Street"
+  ],
+  "Jefferies": [
+   "Jefferies"
+  ],
+  "Jio Financial Services": [
+   "JIO FINANCIALS",
+   "Jio Financial Services"
+  ],
+  "Jump Trading": [
+   "Jump Trading"
+  ],
+  "KLA-Tencor Software India Pvt Ltd": [
+   "KLA-Tencor Software India Pvt Ltd"
+  ],
+  "KPMG": [
+   "KPMG"
+  ],
+  "Kearney": [
+   "Kearney"
+  ],
+  "Kotak Mahindra": [
+   "Kotak Mahindra"
+  ],
+  "Kotak Securities": [
+   "Kotak Securities"
+  ],
+  "Kyoto University": [
+   "Kyoto University"
+  ],
+  "L.E.K. Consulting": [
+   "L.E.K. Consulting",
+   "LEK",
+   "LEK Consulting"
+  ],
+  "Larsen & Toubro (L&T)": [
+   "L&T",
+   "L&T Construction, Experion Developer_s Pvt. Ltd"
+  ],
+  "Lens Corporation": [
+   "Lens Corporation"
+  ],
+  "Mathworks": [
+   "Mathworks"
+  ],
+  "McKinsey & Company": [
+   "McKinsey",
+   "McKinsey & Co",
+   "McKinsey & Company"
+  ],
+  "Media.net": [
+   "Media.net"
+  ],
+  "Meesho": [
+   "Meesho"
+  ],
+  "Menon and Menon": [
+   "Menon and Menon"
+  ],
+  "Mercedes-Benz": [
+   "Mercedes Benz",
+   "Mercedes Benz R&D",
+   "Mercedes Benz RnD",
+   "Mercedes-Benz"
+  ],
+  "Micron": [
+   "Micron",
+   "Micron India"
+  ],
+  "Microsoft": [
+   "Microsoft"
+  ],
+  "Miebach Consulting": [
+   "Miebach Consulting"
+  ],
+  "Mobilewalla": [
+   "Mobilewalla"
+  ],
+  "Mondelez": [
+   "Mondelez"
+  ],
+  "Morgan Stanley": [
+   "Morgan Stanley"
+  ],
+  "NK Securities": [
+   "NK Securities",
+   "NK Securities Research"
+  ],
+  "NPCI": [
+   "National Payments Corporation of India (NPCI)",
+   "Npci"
+  ],
+  "NVIDIA": [
+   "NVIDIA",
+   "Nvidia"
+  ],
+  "NatWest Group": [
+   "NatWest Group"
+  ],
+  "Nation with NaMo": [
+   "Nation With Namo",
+   "Nation with Namo"
+  ],
+  "Neo Wealth and Asset Management": [
+   "Neo Wealth and Asset Management"
+  ],
+  "Nestle": [
+   "Nestle"
+  ],
+  "Nexus Network": [
+   "Nexus Network"
+  ],
+  "Nikko Co. Ltd": [
+   "Nikko Co. Ltd"
+  ],
+  "Nomura Research Institute": [
+   "NRI",
+   "Nomura Research Institute"
+  ],
+  "Ola": [
+   "Ola",
+   "Ola Founders Office"
+  ],
+  "Ola Electric": [
+   "Ola Electric"
+  ],
+  "Optiver": [
+   "Optiver"
+  ],
+  "Pattern Technologies": [
+   "Pattern Technologies"
+  ],
+  "Petronet LNG": [
+   "Petronet LNG",
+   "Petronet LNG Limited"
+  ],
+  "Piramal": [
+   "Piramal",
+   "Piramal Pharma Limited"
+  ],
+  "Procter & Gamble": [
+   "PnG",
+   "Procter & Gamble",
+   "Procter & Gamble (IT Role)",
+   "Proctor & Gamble",
+   "Proctor and Gamble"
+  ],
+  "Publicis Sapient": [
+   "Publicis Sapient",
+   "Publicis sapient"
+  ],
+  "PwC India": [
+   "PwC India"
+  ],
+  "PwC US Advisory": [
+   "PWC US Advisory",
+   "PwC US Advisory"
+  ],
+  "Qbits": [
+   "Qbits"
+  ],
+  "Quadeye": [
+   "Quadeye",
+   "Quadeye (Software Role)"
+  ],
+  "Qualcomm": [
+   "QualComm",
+   "Qualcomm"
+  ],
+  "QualityKiosk": [
+   "QualityKiosk"
+  ],
+  "Quantbox": [
+   "Quantbox"
+  ],
+  "Qube Research & Technologies": [
+   "QRT",
+   "Qube Research & Technologies"
+  ],
+  "Qure.ai": [
+   "Qure.ai"
+  ],
+  "Rakuten": [
+   "Rakuten"
+  ],
+  "Reliance Industries": [
+   "Reliance Industries Limited",
+   "Reliance Industries Ltd"
+  ],
+  "Rieco Industries": [
+   "Rieco Industries"
+  ],
+  "Rubrik": [
+   "Rubrik"
+  ],
+  "SEDEMAC Mechatronics": [
+   "SEDEMAC Mechatronics"
+  ],
+  "Salesforce": [
+   "Salesforce"
+  ],
+  "Samsung": [
+   "Samsung Bangalore",
+   "Samsung Electronics",
+   "Samsung Korea"
+  ],
+  "Schlumberger": [
+   "Schlumberger"
+  ],
+  "Shell": [
+   "Shell"
+  ],
+  "Showtime Consulting": [
+   "ShowTime Consulting",
+   "Showtime Consulting"
+  ],
+  "Siemens": [
+   "Siemens"
+  ],
+  "Solar Defence and Aerospace Limited": [
+   "Solar Defence and Aerospace Limited"
+  ],
+  "Solar Square Energy": [
+   "Solar Square Energy"
+  ],
+  "Sprinklr": [
+   "Sprinklr"
+  ],
+  "Strand Life Sciences": [
+   "Strand Life Sciences"
+  ],
+  "Strategy&": [
+   "Strategy&"
+  ],
+  "Sysmex Corporation": [
+   "Sysmex Corporation"
+  ],
+  "TATA Steel": [
+   "TATA Steel"
+  ],
+  "Tech Mahindra": [
+   "Tech Mahindra"
+  ],
+  "Techno Ceiling Products": [
+   "Techno Ceiling Products"
+  ],
+  "Tejase Aerosense": [
+   "Tejase Aerosense"
+  ],
+  "Texas Instruments": [
+   "Texas Instruments"
+  ],
+  "Tower Research Capital": [
+   "Tower Research",
+   "Tower Research Capital"
+  ],
+  "TransUnion CIBIL": [
+   "TransUnion CIBIL"
+  ],
+  "TruckX": [
+   "TruckX"
+  ],
+  "Turing": [
+   "Turing"
+  ],
+  "Turtlemint": [
+   "Turtlemint"
+  ],
+  "University of Alberta Research Experience (UARE)": [
+   "University of Alberta Research Experience (UARE)"
+  ],
+  "University of Luxembourg": [
+   "University of Luxembourg"
+  ],
+  "University of Oslo": [
+   "University of Oslo"
+  ],
+  "Varroc": [
+   "Varroc"
+  ],
+  "Visa": [
+   "Visa"
+  ],
+  "Vitol": [
+   "Vitol"
+  ],
+  "Walmart": [
+   "Walmart"
+  ],
+  "Wells Fargo": [
+   "Wells Fargo"
+  ],
+  "Westbridge Capital": [
+   "Westbridge Capital"
+  ],
+  "Willings -  Tonichi Insatsu Co Ltd": [
+   "Willings -  Tonichi Insatsu Co Ltd"
+  ],
+  "Workwise": [
+   "Workwise"
+  ],
+  "WorldQuant": [
+   "WorldQuant"
+  ],
+  "YCP Auctus": [
+   "YCP Auctus"
+  ],
+  "mCaffeine": [
+   "mCaffiene, CashFlo"
+  ]
+ },
+ "company_aliases": {
+  "A&M": [
+   "Alvarez & Marsal"
+  ],
+  "ADL": [
+   "Arthur D Little"
+  ],
+  "AEIPL": [
+   "American Express"
+  ],
+  "Amex": [
+   "American Express"
+  ],
+  "BCG": [
+   "Boston Consulting Group"
+  ],
+  "BPCL": [
+   "Bharat Petroleum (BPCL)"
+  ],
+  "DE Shaw": [
+   "D. E. Shaw"
+  ],
+  "EY": [
+   "EY-Parthenon",
+   "Ernst & Young"
+  ],
+  "GS": [
+   "Goldman Sachs"
+  ],
+  "HUL": [
+   "Hindustan Unilever"
+  ],
+  "JLR": [
+   "Jaguar Land Rover"
+  ],
+  "LEK": [
+   "L.E.K. Consulting"
+  ],
+  "McK": [
+   "McKinsey & Company"
+  ],
+  "MS": [
+   "Morgan Stanley"
+  ],
+  "MSFT": [
+   "Microsoft"
+  ],
+  "NRI": [
+   "Nomura Research Institute"
+  ],
+  "P&G": [
+   "Procter & Gamble"
+  ],
+  "PnG": [
+   "Procter & Gamble"
+  ],
+  "QRT": [
+   "Qube Research & Technologies"
+  ],
+  "Quad Eye": [
+   "Quadeye"
+  ],
+  "RIL": [
+   "Reliance Industries"
+  ],
+  "TI": [
+   "Texas Instruments"
+  ],
+  "TRC": [
+   "Tower Research Capital"
+  ]
+ },
+ "term_aliases": {
+  "AAs": "AA grades",
+  "ACR": "Alumni and Corporate Relations",
+  "AeRoVe": "AeRoVe - Aerial Robotics team, UMIC IIT Bombay",
+  "AIChE": "American Institute of Chemical Engineers",
+  "AISSCE": "All India Senior School Certificate Examination",
+  "AMP": "Academic Mentorship Program",
+  "AP": "Advanced Performer",
+  "APhO": "Asian Physics Olympiad",
+  "APSCHE": "Andhra Pradesh State Council of Higher Education",
+  "ASMP": "Alumni Student Mentorship Program",
+  "ATC": "Annual Training Camp",
+  "AUVSI": "Association for Unmanned Vehicle Systems International",
+  "BHU": "Banaras Hindu University",
+  "BioX": "Institute BioX club",
+  "BITSAT": "BITS Admission Test",
+  "BMC": "Brihanmumbai Municipal Corporation",
+  "BTP": "B.Tech Project",
+  "CATC": "Combined Annual Training Camp",
+  "CEA": "Chief Economic Adviser",
+  "CET": "Common Entrance Test",
+  "CFA": "Chartered Financial Analyst",
+  "CFI": "Corporate Finance Institute",
+  "ChEA": "Chemical Engineering Association, IIT Bombay",
+  "CMI": "Chennai Mathematical Institute",
+  "CMIE": "Centre for Monitoring Indian Economy",
+  "CMInDS": "Centre for Machine Intelligence and Data Science",
+  "CPCB": "Central Pollution Control Board",
+  "CPI": "Cumulative Performance Index",
+  "CSEA": "Computer Science and Engineering Association, IIT Bombay",
+  "CSIR": "Council of Scientific and Industrial Research",
+  "CSRE": "Centre of Studies in Resources Engineering, IIT Bombay",
+  "CTARA": "Centre for Technology Alternatives for Rural Areas, IIT Bombay",
+  "DAMP": "Department Academic Mentorship Program",
+  "DAV": "Dayanand Anglo-Vedic",
+  "DESE": "Department of Energy Science and Engineering, IIT Bombay",
+  "DISEC": "Disarmament and International Security Committee",
+  "DLDCA": "Digital Logic Design and Computer Architecture",
+  "DPS": "Delhi Public School",
+  "DSSE": "Desai Sethi School of Entrepreneurship, IIT Bombay",
+  "DST": "Department of Science and Technology, Govt. of India",
+  "E-Cell": "Entrepreneurship Cell",
+  "EAMCET": "Engineering, Agriculture and Medical Common Entrance Test",
+  "EAPCET": "Engineering, Agriculture and Pharmacy Common Entrance Test",
+  "Ecell": "Entrepreneurship Cell",
+  "EESA": "Electrical Engineering Students' Association, IIT Bombay",
+  "ELIT": "English Language Improvement Training",
+  "ELP": "English Learning Program",
+  "ERC": "Electronics and Robotics Club, IIT Bombay",
+  "FIDE": "International Chess Federation",
+  "FRM": "Financial Risk Management",
+  "FSUK": "Formula Student UK",
+  "GC": "General Championship",
+  "GCs": "General Championships",
+  "GDs": "Group Discussions",
+  "GUJCET": "Gujarat Common Entrance Test",
+  "HBCSE": "Homi Bhabha Centre for Science Education",
+  "HEMRL": "High Energy Materials Research Laboratory",
+  "HPAIR": "Harvard Project for Asian and International Relations",
+  "HSC": "Higher Secondary Certificate",
+  "IAPT": "Indian Association of Physics Teachers",
+  "IChO": "International Chemistry Olympiad",
+  "ICPC": "International Collegiate Programming Contest",
+  "ICSE": "Indian Certificate of Secondary Education",
+  "IDC": "IDC School of Design, IIT Bombay",
+  "IEOR": "Industrial Engineering and Operations Research, IIT Bombay",
+  "IFO": "International Finance Olympiad",
+  "IGVC": "Intelligent Ground Vehicle Competition",
+  "IICPC": "Inter IIT Competitive Programming Conclave",
+  "IIIT": "International Institute of Information Technology",
+  "IIM": "Indian Institute of Management",
+  "IIMs": "Indian Institutes of Management",
+  "IISc": "Indian Institute of Science, Bangalore",
+  "IISC": "Indian Institute of Science, Bangalore",
+  "IISER": "Indian Institute of Science Education and Research",
+  "IITBAA": "IIT Bombay Alumni Association",
+  "IJSO": "International Junior Science Olympiad",
+  "IMechE": "Institution of Mechanical Engineers",
+  "IMO": "International Maths Olympiad",
+  "INAO": "Indian National Astronomy Olympiad",
+  "INChO": "Indian National Chemistry Olympiad",
+  "INJSO": "Indian National Junior Science Olympiad",
+  "INMO": "Indian National Mathematics Olympiad",
+  "INOI": "Indian National Olympiad in Informatics",
+  "INPhO": "Indian National Physics Olympiad",
+  "INPHO": "Indian National Physics Olympiad",
+  "INSPIRE": "INSPIRE scholarship",
+  "INTACH": "Indian National Trust for Art and Cultural Heritage",
+  "InterIIT": "Inter IIT Tech / Sports / Cultural Meet",
+  "IOAA": "International Olympiad on Astronomy and Astrophysics",
+  "IOQ": "Indian Olympiad Qualifier",
+  "IOQA": "Indian Olympiad Qualifier in Astronomy",
+  "IOQC": "Indian Olympiad Qualifier in Chemistry",
+  "IOQM": "Indian Olympiad Qualifier in Mathematics",
+  "IOQP": "Indian Olympiad Qualifier in Physics",
+  "IPhO": "International Physics Olympiad",
+  "ISB": "Indian School of Business",
+  "ISC": "Indian School Certificate",
+  "ISCP": "Institute Student Companion Programme, IIT Bombay",
+  "ISM": "India Semiconductor Mission",
+  "ISMP": "Institute Student Mentorship Programme",
+  "ISRO": "Indian Space Research Organisation",
+  "ITSP": "Institute Technical Summer Project",
+  "JEE": "Joint Entrance Exam",
+  "KCDH": "Koita Centre for Digital Health, IIT Bombay",
+  "KEM": "King Edward Memorial Hospital, Mumbai",
+  "KGP": "IIT Kharagpur",
+  "KVPY": "Kishore Vaigyanik Protsahan Yojana",
+  "KVS": "Kendriya Vidyalaya Sangathan",
+  "LIGO": "Laser Interferometer Gravitational-Wave Observatory",
+  "LoR": "Letter of Recommendation",
+  "LOR": "Letter of Recommendation",
+  "MDFA": "Mumbai District Football Association",
+  "MHT": "Maharashtra Health and Technical",
+  "MI": "Mood Indigo",
+  "MInDS": "Centre for Machine Intelligence and Data Science",
+  "MITACS": "Mitacs Globalink research internship",
+  "MnP": "Maths and Physics Club, IIT Bombay",
+  "MNRE": "Ministry of New and Renewable Energy",
+  "MTSE": "Maharashtra Talent Search Examination",
+  "MUN": "Model United Nations",
+  "MUNs": "Model United Nations",
+  "NCC": "National Cadet Corps",
+  "NCERT": "National Council of Educational Research and Training",
+  "NCFE": "National Centre for Financial Education",
+  "NEC": "National Entrepreneurship Challenge",
+  "NEN": "National Entrepreneurship Network",
+  "NEST": "National Entrance Screening Test",
+  "NIDAAN": "NIDAAN - breast cancer awareness initiative",
+  "NIE": "Newspaper in Education",
+  "NIT": "National Institute of Technology",
+  "NITI": "NITI Aayog",
+  "NIUS": "National Initiative on Undergraduate Science",
+  "NMTC": "National Mathematics Talent Contest",
+  "NSEA": "National Standard Examination in Astronomy",
+  "NSEC": "National Standard Examination in Chemistry",
+  "NSEJS": "National Standard Examination in Junior Science",
+  "NSEP": "National Standard Examination in Physics",
+  "NSO": "National Sports Organisation",
+  "NSRCEL": "NSRCEL start-up incubator, IIM Bangalore",
+  "NSS": "National Service Scheme",
+  "NTA": "National Testing Agency",
+  "NTSE": "National Talent Search Examination",
+  "OLQs": "Officer Like Qualities",
+  "ONDC": "Open Network for Digital Commerce",
+  "PAF": "Performing Arts Festival",
+  "PDC": "Pre-Departure Camp",
+  "PPO": "Pre-Placement Offer",
+  "QTC": "Quantitative Trading Camp",
+  "REU": "Research Experience for Undergraduates",
+  "RMO": "Regional Maths Olympiad",
+  "RnD": "Research and Development",
+  "RSL": "Revive Sports League",
+  "SARC": "Student Alumni Relations Cell",
+  "SARCasm": "SARCasm - SARC IIT Bombay crypt hunt",
+  "SAT": "Scholastic Assessment Test",
+  "SCLP": "Small C-like Language Processor",
+  "SEAMO": "South East Asian Mathematical Olympiad",
+  "SIH": "Smart India Hackathon",
+  "SJMSOM": "Shailesh J. Mehta School of Management, IIT Bombay",
+  "SMP": "Student Mentorship Program",
+  "SoC": "Seasons of Code",
+  "SOF": "Science Olympiad Foundation",
+  "SoP": "Statement of Purpose",
+  "SoS": "Summer of Science",
+  "SPART": "Solar Powered Airship Research Team",
+  "SPI": "Semester Performance Index",
+  "SSB": "Services Selection Board",
+  "SSC": "Secondary School Certificate",
+  "STSE": "State Talent Search Examination",
+  "SUAS": "Student Unmanned Aerial Systems competition",
+  "SUPW": "Socially Useful Productive Work",
+  "SURP": "Summer Undergraduate Research Programme",
+  "SX": "SX stream of KVPY",
+  "TA": "Teaching Assistant",
+  "TAs": "Teaching Assistants",
+  "TF": "Techfest",
+  "TIFR": "Tata Institute of Fundamental Research",
+  "TOI": "Times of India",
+  "TSCHE": "Telangana State Council of Higher Education",
+  "UCEED": "Undergraduate Common Entrance Exam for Design",
+  "UCMAS": "Universal Concept of Mental Arithmetic System",
+  "UG": "Undergraduate",
+  "UGAC": "Undergraduate Academic Council, IIT Bombay",
+  "UGs": "Undergraduates",
+  "UMIC": "Unmesh Mashruwala Innovation Cell",
+  "VITEEE": "VIT Engineering Entrance Examination",
+  "WBJEE": "West Bengal Joint Entrance Examination",
+  "WiDS": "Winter in Data Science",
+  "WIDS": "Winter in Data Science",
+  "WiSE": "Women in Science and Engineering",
+  "WnCC": "Web and Coding Club",
+  "WNCC": "Web and Coding Club, IIT Bombay",
+  "ZIO": "Zonal Informatics Olympiad"
+ }
+}
