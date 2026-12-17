@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send, FileText, Database, BookOpen, Users, Loader2, Paperclip, X } from 'lucide-react';
+import { Send, FileText, Database, BookOpen, Users, Briefcase, GraduationCap, Loader2, Paperclip, X } from 'lucide-react';
 import { Card, CardContent } from './ui/card';
 import { Button } from './ui/button';
 import { Markdown } from './Markdown';
@@ -62,17 +62,21 @@ export function ChatArea({ onQuestionAsked, selectedTopic }: ChatAreaProps) {
   }, [selectedTopic]);
 
   // Backend sends real citation labels (e.g. "placement_blog_2025-26",
-  // "Placement Blue Book – Edition 5", "internship resume repository 2026-27");
-  // group them into the four icon categories the design uses.
+  // "Placement Blue Book – Edition 5", "internship resume repository 2026-27",
+  // "Placement portal 2026-27 / <company> / <role>"); group them into icon categories.
   const getSourceIcons = (sources: string[]) => {
     const iconMap: Record<string, any> = {
       Blogs: FileText,
       Booklets: BookOpen,
       Resumes: Users,
       Policies: Database,
+      'Placement portal': Briefcase,
+      'Internship portal': GraduationCap,
     };
     const category = (s: string): string => {
       const low = s.toLowerCase();
+      if (low.startsWith('placement portal')) return 'Placement portal';
+      if (low.startsWith('internship portal')) return 'Internship portal';
       if (low.includes('placement_blog')) return 'Blogs';
       if (low.includes('resume repository')) return 'Resumes'; // "<track> resume repository YYYY-YY / ..."
       if (low.includes('booklet') || low.includes('blue book')) return 'Booklets';

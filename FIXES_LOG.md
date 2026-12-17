@@ -178,3 +178,12 @@ Last audited against the code: 2026-12-09 (94 tests pass).
 - **Fix:** years, company names and application windows are worked out in code (`seasons.py`, `companies.py`) and added to the prompt per question; stipend / CTC ranking and minor eligibility for the new tools; readable source labels; answer checks for seasons, trends, CPI and dates; the blogs description now says past seasons only. Details: METADATA_FILTERS.md section 7.
 - **Files:** `careergpt/seasons.py`, `careergpt/companies.py`, `build_company_names.py`, `data/company_names.json` (new); `careergpt/{config,eligibility,internships,placements,middleware,prompts,tools}.py`; `eval/questions.jsonl` (27 old questions no longer expect only the blogs, 18 new `cross_tool` ones); tests.
 - **Status:** not yet run with the live model (no API key). Company names wait for the team's approval.
+
+## 16. Placement and internship portal answers shown as Policies
+
+- **Date:** 2026-12-17
+- **Query / problem:** in the web UI, "List all companies with placement roles in Bangalore this season." was answered from the placement portal, but the footer said "Sources used: Policies".
+- **Root cause:** `ChatArea.tsx` files every source label it does not recognise under Policies, and the new `Placement portal 2026-27` / `Internship portal 2026-27` labels were never added to it. The tool call and the label sent by the backend were correct.
+- **Fix:** labels starting with "Placement portal" or "Internship portal" get their own group and icon, checked before the other rules.
+- **Files:** `frontend/src/app/components/ChatArea.tsx`
+- **Status:** on branch `2-tools-added`, not yet in `main`. Frontend build passes.
