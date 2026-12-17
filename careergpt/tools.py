@@ -6,6 +6,7 @@ from langchain.tools import tool, ToolRuntime
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
+from .booklets import search_booklets
 from .companies import tool_query, where_else
 from .eligibility import format_by_minor
 from .internships import (internships_by_minor, list_internships, rank_internships,
@@ -184,7 +185,7 @@ def search_career_booklets(query: str) -> str:
     research internships, higher-studies guidance, and a broad overview of how the process
     works. For OFFICIAL season dates, timelines and deadline schedules, use
     search_institute_policies instead."""
-    return search("booklets", query)
+    return search_booklets(query)
 
 
 @tool
