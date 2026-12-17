@@ -18,3 +18,5 @@ chroma_db*/
 # zipped index for deployment
 chroma_db*.zip
 .chroma_download_*/
+venv/
+.venv/

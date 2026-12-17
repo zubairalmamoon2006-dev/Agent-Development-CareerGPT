@@ -116,6 +116,9 @@ clone has no data. To run CareerGPT somewhere else:
 | `LIST_SNIPPET_CHARS` | `450` | List mode: characters of each company's chunk shown to the model |
 | `HYBRID_ENABLED` | `0` in code, **`1` in `.env.example`** | `1` = BM25 keyword channel **reorders** vector's top-k (reciprocal rank fusion) — same chunks, better order; `0` = pure vector. All gate numbers since 2026-12-08 are with hybrid on |
 | `EXPAND_ENABLED` | `1` | Abbreviation expansion (`amex` → `American Express`, …) before embedding; `0` = single query |
+| `RESUME_SMART_ENABLED` | `1` | Resume tool: LLM-set metadata filters, alias/fuzzy company matching, fallback and grouping by resume (`careergpt/resume_search.py`); `0` = main's query-text company mode (`store.search_resumes`) |
+| `RESUME_AUTO_FILTERS` | `1` | Resume tool: detect company / domain / section from the query text when the model leaves the filter arguments empty |
+| `RESUME_POOL_K` / `RESUME_MAX_PER_RESUME` | `30` / `2` | Resume tool: chunks ranked inside the filtered set / most chunks from one resume per result |
 | `QUERY_PREFIX_ENABLED` | `0` | `1` = prepend the model's query instruction (BGE's "Represent this sentence…" prefix); `0` = plain query, which scored better for BGE. No effect on MiniLM |
 | `TOOL_LOG_PATH` | `./logs/tool_calls.jsonl` | Tool-call audit log |
 | `MAX_RESUME_CHARS` | `8000` | Hard cap on resume text injected into the prompt |
@@ -310,6 +313,32 @@ The C-MInDS query now returns four 2026-27 resume-guideline chunks (before: none
 policies gate recall 0.900 → 0.933, MRR 0.825 → 0.851.
 
 ### Resume search (`search_resume_patterns`)
+
+The resume tool does more than a plain similarity search
+(`careergpt/resume_search.py`; the other search tools are unchanged):
+
+- **Filters as tool arguments**: `company`, `recruitment_type`, `recruitment_cycle`,
+  `department`, `entry_type`, `domain`, `year_of_internship`. Gemini fills the ones the
+  student asked about; when it leaves them empty, company / domain / section are detected
+  from the query text (`RESUME_AUTO_FILTERS=1`).
+- **Company names** go through `careergpt/data/resume_aliases.json`: short forms
+  (Amex, GS, Quad Eye), misspellings (fuzzy match) and every spelling of a company in the
+  data ("American express", "AEIPL") resolve to one canonical name, then to all raw
+  `recruitment_company` labels in the collection. Nothing needs re-ingesting.
+- **Fallback**: if fewer than k chunks match every filter, all matches are returned and the
+  rest is filled from a search with the least important filter dropped (marked as broader).
+- **Grouping**: the best `RESUME_POOL_K` (30) chunks in the filtered set are ranked, at most
+  `RESUME_MAX_PER_RESUME` (2) per resume are kept, and the output is grouped by resume with
+  its labels (internship/placement, cycle, domain, company, department).
+- **Short forms** the resume text spells out (MI -> Mood Indigo, KVPY, WnCC ...) are added to
+  the query.
+
+`RESUME_SMART_ENABLED=0` switches the tool back to the earlier query-text version below.
+On the free gate, `python eval/resume_gate.py` measures this version and
+`RESUME_SMART_ENABLED=0 python eval/resume_gate.py` measures plain similarity search
+(the gate calls `store.search_rows`, not the earlier company mode).
+
+#### Earlier version, used when `RESUME_SMART_ENABLED=0` (`store.search_resumes`)
 
 - **Filters ranked by importance** (`b21b301`): year (e.g. `2025-26`), then
   internship vs placement, then domain, then entry type are read from the query and

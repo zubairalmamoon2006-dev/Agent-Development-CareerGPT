@@ -7,13 +7,16 @@ from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
 from .companies import tool_query, where_else
+from .config import RESUME_SMART_ENABLED
 from .eligibility import format_by_minor
 from .internships import (internships_by_minor, list_internships, rank_internships,
                           search_internships)
 from .placements import list_placements, rank_placements, search_placements
+from .resume_search import search_resumes as _search_resumes_smart
 from .seasons import CURRENT_SEASON, PAST_SEASONS
 from .stipends import format_stipend_ranking
-from .store import search, search_companies, search_resumes
+from .store import search, search_companies
+from .store import search_resumes as _search_resumes_company_mode
 
 
 def _company_search(tool_key: str, what: str, query: str, run) -> str:
@@ -188,18 +191,60 @@ def search_career_booklets(query: str) -> str:
 
 
 @tool
-def search_resume_patterns(query: str) -> str:
-    """Search the anonymized resume repository for patterns by domain.
+def search_resume_patterns(
+    query: str,
+    company: str = "",
+    recruitment_type: Literal["any", "internship", "placement"] = "any",
+    recruitment_cycle: Literal["any", "2024-25", "2025-26", "2026-27"] = "any",
+    department: str = "",
+    entry_type: Literal["any", "project", "por", "professional", "research", "skills",
+                        "achievement", "extracurricular", "course", "certification",
+                        "publication", "hackathon", "international_exposure"] = "any",
+    domain: Literal["any", "Software", "Core", "Consulting", "Analytics", "Quant", "Finance",
+                    "Product Management", "FMCG", "Supply Chain", "Design", "ML-AI",
+                    "Strategy"] = "any",
+    year_of_internship: int = 0,
+) -> str:
+    """Search the anonymized resume repository: resumes of IIT Bombay students who got an
+    internship or a placement, with what they listed (projects, PORs, internships, research,
+    skills, achievements ...). Results are grouped by resume and each resume shows its labels
+    (internship/placement, cycle, domain, company that selected the student, department).
     Use for: what projects, skills and positions of responsibility (PORs) are common for a
-    domain (data, consulting, finance, software, core), and project/POR suggestions.
-    For a named company ("projects for an Amex internship"), put the company name in the
-    query: results then come from that company's own resumes, one group per domain it
-    hired for (e.g. Analytics AND Software).
-    Keep the student's year (e.g. 2025-26), "internship" or "placement", and domain words in
-    the query: they are applied as filters on the resumes searched. Do NOT add a year,
-    domain or internship/placement word the student did not use: for a named company,
-    leaving out domain words returns every domain it hires into."""
-    return search_resumes(query)
+    domain or a company, what students selected by a company had on their resumes, and
+    project/POR suggestions.
+
+    Fill the filters the student asked about and leave the rest at their defaults; the
+    search relaxes a filter by itself when too few resumes match it.
+    company: the company that SELECTED the student, as the student wrote it; short forms and
+        misspellings are fine ("Amex", "GS", "Quad Eye", "american express"). Example:
+        "projects of students who got Goldman Sachs" -> company="Goldman Sachs".
+    recruitment_type: "internship" (summer internship offers) or "placement" (full-time jobs).
+    recruitment_cycle: the season, e.g. "2025-26".
+    department: the student's department, e.g. "CSE", "Electrical", "Mechanical", "Chemical".
+    entry_type: the resume section asked about. project; por (positions of responsibility);
+        professional (internships / work experience the student did BEFORE, e.g. "what
+        internships had they done"); research; skills; achievement; extracurricular; course;
+        certification; publication; hackathon; international_exposure.
+    domain: the role family the student was selected for, e.g. "Quant", "Consulting",
+        "Software", "Analytics", "Finance", "Product Management", "Core".
+    year_of_internship: year of study in which a listed internship was done (1-5), only for
+        questions like "second-year internships"; 0 = any.
+    Example: "What PORs did consulting interns from 2025-26 have?" -> query="positions of
+    responsibility", entry_type="por", domain="Consulting", recruitment_type="internship",
+    recruitment_cycle="2025-26"."""
+    return search_resumes(query, company=company, recruitment_type=recruitment_type,
+                          recruitment_cycle=recruitment_cycle, department=department,
+                          entry_type=entry_type, domain=domain,
+                          year_of_internship=year_of_internship)
+
+
+def search_resumes(query: str, **filters) -> str:
+    """Resume tool body: the filtered/grouped search (careergpt/resume_search.py),
+    or, when RESUME_SMART_ENABLED=0, main's query-text company mode
+    (store.search_resumes; the tool's filter arguments are then ignored)."""
+    if RESUME_SMART_ENABLED:
+        return _search_resumes_smart(query, **filters)
+    return _search_resumes_company_mode(query)
 
 
 @tool

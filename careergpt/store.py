@@ -29,7 +29,8 @@ from .config import (ADAPTIVE_K_ENABLED, ADAPTIVE_POOL_K,
                      EXPAND_ENABLED, FILTER_MIN_ROWS, HYBRID_ENABLED,
                      LIST_MAX_COMPANIES, LATEST_BOOST, LIST_POOL_K,
                      LIST_SNIPPET_CHARS, METADATA_FILTERS_ENABLED,
-                     QUERY_PREFIX_ENABLED, RECENCY_COLLECTIONS, top_k_for)
+                     QUERY_PREFIX_ENABLED, RECENCY_COLLECTIONS,
+                     RESUME_SMART_ENABLED, top_k_for)
 
 
 # The model may call several tools at once; without the lock two threads load the
@@ -444,6 +445,12 @@ def search_rows(key: str, query: str, k: int | None = None,
     user's own words in the running — a row both queries agree on outscores one
     only the expansion found.
     """
+    if key == "resumes" and RESUME_SMART_ENABLED:
+        # Resume-only path: metadata filters, fallback, grouping by resume and
+        # short-form expansion (careergpt/resume_search.py). Every other
+        # collection continues below, unchanged. k=None -> top_k_for("resumes").
+        from .resume_search import search_resume_rows
+        return search_resume_rows(query, k=k, where=where)
     col = get_collection(key)
     n = col.count()
     if n == 0:

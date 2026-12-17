@@ -140,6 +140,22 @@ LATEST_BOOST = float(os.getenv("LATEST_BOOST", "0.05"))
 # then company) down to the plain unfiltered search. "0" turns it all off.
 METADATA_FILTERS_ENABLED = os.getenv("METADATA_FILTERS_ENABLED", "1").strip().lower() in ("1", "true", "yes")
 FILTER_MIN_ROWS = int(os.getenv("FILTER_MIN_ROWS", "3"))
+# --- resume tool only (careergpt/resume_search.py) ------------------------- #
+# "1" (default) = the resume tool filters on metadata (company, domain, section,
+# internship/placement, cycle, department, year of internship), relaxes filters
+# when too few rows match, groups results by resume and expands short forms.
+# "0" = main's earlier query-text company mode (store.search_resumes). Other
+# collections never use this path.
+RESUME_SMART_ENABLED = os.getenv("RESUME_SMART_ENABLED", "1").strip().lower() in ("1", "true", "yes")
+# Detect company / domain / section from the query text when the model did not
+# pass them as tool arguments (also what the free eval gate exercises).
+RESUME_AUTO_FILTERS = os.getenv("RESUME_AUTO_FILTERS", "1").strip().lower() in ("1", "true", "yes")
+# Candidates ranked inside the filtered set before grouping by resume.
+RESUME_POOL_K = int(os.getenv("RESUME_POOL_K", "30"))
+# At most this many chunks from one resume in a single result.
+RESUME_MAX_PER_RESUME = int(os.getenv("RESUME_MAX_PER_RESUME", "2"))
+# Company / short-form alias table (built from the resume data, reviewed 2026-12-08).
+RESUME_ALIASES_PATH = _resolve(os.getenv("RESUME_ALIASES_PATH", "./careergpt/data/resume_aliases.json"))
 # Hybrid search: a BM25 keyword channel that REORDERS the vector channel's own
 # top-k (RRF). The returned set is always vector's top-k, so recall@k cannot
 # change — only the order. "0" = pure vector (the pre-hybrid behaviour), "1" =
