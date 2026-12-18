@@ -181,6 +181,9 @@ class LlamaServer:
                                      env=_lib_env(self.binary))
         while time.time() - t0 < timeout:
             if self.proc.poll() is not None:
+                time.sleep(0.5)  # let the log flush
+                if "couldn't bind" in tail(self.log_path, 200):
+                    raise PortInUse(f"port {self.port} is already in use (log: {self.log_path})")
                 raise RuntimeError(f"llama-server exited with code {self.proc.returncode}; "
                                    f"last log lines:\n{tail(self.log_path)}")
             if self.health() == "ok":
@@ -242,6 +245,23 @@ class LlamaServer:
 
     def __exit__(self, *exc):
         self.stop()
+
+
+def free_port(preferred: int = 8181) -> int:
+    """A free local TCP port. Colab's own runtime already listens on 8080."""
+    import socket
+    for port in (preferred, 0):
+        with socket.socket() as sk:
+            try:
+                sk.bind(("127.0.0.1", port))
+                return sk.getsockname()[1]
+            except OSError:
+                continue
+    raise RuntimeError("no free port")
+
+
+class PortInUse(RuntimeError):
+    pass
 
 
 def tail(path: Path, n: int = 40) -> str:

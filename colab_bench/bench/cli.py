@@ -34,7 +34,8 @@ def _args():
                        help="results root (a Google Drive folder on Colab)")
         p.add_argument("--llama-dir", default=os.getenv("LLAMA_DIR", "/content/llama.cpp"))
         p.add_argument("--model-dir", default=os.getenv("MODEL_DIR", "/content/models"))
-        p.add_argument("--port", type=int, default=8080)
+        p.add_argument("--port", type=int, default=0,
+                       help="llama-server port (default: a free one; Colab itself uses 8080)")
         p.add_argument("--ctx", type=int, default=0, help="context per slot (default: models.py)")
         p.add_argument("--extra-args", default="", help="extra llama-server arguments, space separated")
         p.add_argument("--base-url", default="",
@@ -114,7 +115,9 @@ def _warm_retrieval():
 
 
 def _start_server(args, model, binary, path, d: Path, parallel: int = 1, ctx: int = 0, tag: str = "run"):
-    from .server import LlamaServer
+    from .server import LlamaServer, free_port
+    if not args.port:
+        args.port = free_port()
     n = len(list(d.glob("server-*.log")))
     srv = LlamaServer(binary, path, model, port=args.port, ctx_per_slot=ctx or args.ctx or model["ctx"],
                       parallel=parallel, log_path=d / f"server-{n:02d}-{tag}.log",
@@ -136,6 +139,9 @@ def _start_fitting(args, model, binary, path, d: Path, tag: str = "run"):
             args.ctx = c
             return srv
         except Exception as e:
+            from .server import PortInUse
+            if isinstance(e, PortInUse):
+                raise  # not a memory problem: smaller contexts would fail the same way
             last = e
             print(f"ctx {c} did not load ({str(e).splitlines()[0][:160]}); trying a smaller one")
             time.sleep(3)

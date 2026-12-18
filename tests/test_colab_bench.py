@@ -198,3 +198,39 @@ def test_notebooks_are_valid_json():
 ])
 def test_parse_build(text, want):
     assert server.parse_build(text) == want
+
+
+def test_free_port_skips_busy_port():
+    import socket
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        taken = busy.getsockname()[1]
+        assert server.free_port(taken) != taken
+
+
+class _FakeServer(server.LlamaServer):
+    def __init__(self, tmp_path, script):
+        fake = tmp_path / "bin" / "llama-server"
+        fake.parent.mkdir()
+        fake.write_text("")
+        super().__init__(fake, tmp_path / "m.gguf", {"key": "m", "ctx": 1024}, port=1,
+                         log_path=tmp_path / "s.log")
+        self.script = script
+
+    def command(self):
+        import sys
+        return [sys.executable, "-c", self.script]
+
+
+def test_bind_error_is_a_port_error_not_memory(tmp_path):
+    s = _FakeServer(tmp_path, "print(\"start: couldn't bind HTTP server socket, port: 8080\"); raise SystemExit(1)")
+    with pytest.raises(server.PortInUse):
+        s.start(timeout=30)
+
+
+def test_other_exit_shows_log_lines(tmp_path):
+    s = _FakeServer(tmp_path, "print('cudaMalloc failed: out of memory'); raise SystemExit(1)")
+    with pytest.raises(RuntimeError) as e:
+        s.start(timeout=30)
+    assert not isinstance(e.value, server.PortInUse) and "out of memory" in str(e.value)
