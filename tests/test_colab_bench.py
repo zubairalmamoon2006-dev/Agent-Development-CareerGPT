@@ -187,3 +187,14 @@ def test_notebooks_are_valid_json():
     for nb in (Path(__file__).resolve().parents[1] / "colab_bench" / "notebooks").glob("*.ipynb"):
         data = json.loads(nb.read_text(encoding="utf-8"))
         assert data["nbformat"] == 4 and data["cells"]
+
+
+@pytest.mark.parametrize("text,want", [
+    ("version: 6123 (abc1234)\nbuilt with GNU 13.3.0 for Linux x86_64", 6123),
+    ("version: 1.2.0 (b13435)\nbuilt with GNU 13.3.0 for Linux x86_64", 13435),
+    ("version: 1 (5f3e2a1)\nbuilt with GNU 13.3.0 for Linux x86_64", None),
+    ("/content/llama.cpp/llama-b13435/llama-server", 13435),
+    ("", None),
+])
+def test_parse_build(text, want):
+    assert server.parse_build(text) == want

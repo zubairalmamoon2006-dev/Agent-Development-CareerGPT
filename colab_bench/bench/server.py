@@ -55,6 +55,7 @@ def install_llama_cpp(dest: str | Path, tag: str = DEFAULT_TAG, cuda: str = "12.
             tgz.unlink()
         found = find_server_binary(dest)
         if found:
+            (dest / "LLAMA_CPP_TAG").write_text(tag)  # newer binaries no longer print the build number
             found.chmod(0o755)
             if _binary_runs(found):
                 return found
@@ -77,6 +78,7 @@ def build_llama_cpp(src: Path, tag: str = DEFAULT_TAG) -> Path:
     found = find_server_binary(src / "build")
     if not found:
         raise RuntimeError("build finished but llama-server was not found")
+    (src.parent / "LLAMA_CPP_TAG").write_text(tag)
     return found
 
 
@@ -98,14 +100,35 @@ def _binary_runs(binary: Path) -> bool:
         return False
 
 
+def parse_build(text: str) -> int | None:
+    """llama.cpp build number from `llama-server --version` output or a path.
+
+    Older builds print "version: 6123 (abc1234)"; newer releases print a semantic
+    version ("version: 1.2.0 (b13435)" or similar), where the build number is the
+    "b13435" tag, and the release tarball folder is named llama-b13435. A bare small
+    number (the "1" of "1.2.0") is NOT a build number."""
+    m = re.search(r"\bb(\d{4,})\b", text)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"version:\s*(\d{4,})\b", text)
+    return int(m.group(1)) if m else None
+
+
 def build_number(binary: Path) -> int | None:
+    """Build number of the installed llama-server, or None if it cannot be told."""
     try:
         r = subprocess.run([str(binary), "--version"], capture_output=True, text=True,
                            timeout=60, env=_lib_env(binary))
-        m = re.search(r"version:\s*(\d+)", r.stdout + r.stderr)
-        return int(m.group(1)) if m else None
+        b = parse_build(r.stdout + r.stderr)
     except Exception:
-        return None
+        b = None
+    if b:
+        return b
+    for parent in Path(binary).resolve().parents:   # tag written by install_llama_cpp
+        tagfile = parent / "LLAMA_CPP_TAG"
+        if tagfile.exists():
+            return parse_build(tagfile.read_text())
+    return parse_build(str(Path(binary).resolve()))
 
 
 # --------------------------------------------------------------------------- #

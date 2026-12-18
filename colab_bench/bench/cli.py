@@ -89,8 +89,14 @@ def _install(args, model):
     from .server import build_number, download_model, install_llama_cpp
     binary = install_llama_cpp(args.llama_dir)
     b = build_number(binary)
-    if model.get("min_llama_build") and b and b < model["min_llama_build"]:
-        raise SystemExit(f"{model['label']} needs llama.cpp build >= {model['min_llama_build']}, have {b}")
+    need = model.get("min_llama_build") or 0
+    print(f"llama.cpp build: {b if b else 'unknown'} ({binary})")
+    if need and b is None:
+        print(f"WARNING: could not read the llama.cpp build number; {model['label']} needs >= {need}. "
+              "Continuing: if the model fails to load, install a newer LLAMA_CPP_TAG.")
+    elif need and b < need and os.getenv("LLAMA_SKIP_VERSION_CHECK", "") != "1":
+        raise SystemExit(f"{model['label']} needs llama.cpp build >= {need}, have {b} "
+                         "(set LLAMA_SKIP_VERSION_CHECK=1 to try anyway)")
     path = download_model(model, args.model_dir)
     return binary, b, path
 
