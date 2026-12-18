@@ -293,3 +293,22 @@ def test_parse_b13435_style_log():
     assert info["gpu_mib"] == {"model": 8456.31, "kv": 768.0, "compute": 410.5}
     assert info["host_mib"] == {"model": 315.0, "compute": 72.01}
     assert info["n_ctx"] == 32768 and info["kv_bytes_per_token"] == 768 * 2**20 / 32768
+
+
+def test_describe_exit():
+    assert server.describe_exit(-9)["signal"] == "SIGKILL"
+    assert server.describe_exit(137)["signal"] == "SIGKILL"
+    assert server.describe_exit(-11)["status"].startswith("crashed")
+    assert server.describe_exit(1) == {"exit_code": 1, "status": "exited"}
+    assert server.describe_exit(None)["exit_code"] is None
+
+
+def test_log_written_locally_and_copied(tmp_path, monkeypatch):
+    monkeypatch.setenv("BENCH_LOCAL_LOGS", str(tmp_path / "local"))
+    s = _FakeServer(tmp_path, "print('cudaMalloc failed: out of memory'); raise SystemExit(1)")
+    s.log_dest = tmp_path / "drive" / "s.log"
+    s.log_path = server.local_log_path(s.log_dest)
+    assert s.log_path.parent == tmp_path / "local"
+    with pytest.raises(RuntimeError):
+        s.start(timeout=30)
+    assert "out of memory" in s.log_dest.read_text()

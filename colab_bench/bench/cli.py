@@ -162,19 +162,23 @@ class ServerCtl:
         self.srv, self.sampler, self.restarts, self.max_restarts = srv, sampler, 0, max_restarts
 
     def healthy(self) -> bool:
+        if time.time() - getattr(self, "_synced", 0) > 120:  # keep the Drive copy of the log fresh
+            self.srv.sync_log()
+            self._synced = time.time()
         return self.srv.health() == "ok"
 
     def restart(self, reason: str) -> bool:
         from .server import tail
-        proc = self.srv.proc
-        code = proc.poll() if proc else None
+        status = self.srv.exit_status()
+        code = status.get("exit_code")
+        self.srv.sync_log()
         n = len(list(self.d.glob("server_crash_*.log")))
         crash_log = self.d / f"server_crash_{n:02d}.log"
         crash_log.write_text(tail(self.srv.log_path, 200), encoding="utf-8")
         append_jsonl(self.d / "crashes.jsonl", {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "reason": reason,
-                                                "exit_code": code, "server_log": str(self.srv.log_path),
+                                                **status, "server_log": str(self.srv.log_dest),
                                                 "crash_log": crash_log.name})
-        print(f"!! model server not healthy ({reason}, exit code {code}); last log lines saved to {crash_log}")
+        print(f"!! model server not healthy ({reason}: {status['status']}, exit code {code}); last log lines saved to {crash_log}")
         print(tail(self.srv.log_path, 15))
         self.srv.stop()
         if self.restarts >= self.max_restarts:

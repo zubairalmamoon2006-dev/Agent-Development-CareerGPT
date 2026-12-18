@@ -152,7 +152,11 @@ class LlamaServer:
         self.binary, self.model_path, self.model = Path(binary), Path(model_path), model
         self.port, self.parallel = port, parallel
         self.ctx_per_slot = ctx_per_slot or model["ctx"]
-        self.log_path = Path(log_path or f"llama-server-{port}.log")
+        # The log is written to local disk and copied to log_dest (e.g. Google Drive) on
+        # stop/crash: llama-server writing straight into the Drive FUSE mount can lose lines
+        # or hit write errors on a long run.
+        self.log_dest = Path(log_path or f"llama-server-{port}.log")
+        self.log_path = local_log_path(self.log_dest)
         self.extra_args = list(model.get("extra_args", [])) + list(extra_args or [])
         self.proc: subprocess.Popen | None = None
         self.load_seconds: float | None = None
@@ -182,6 +186,7 @@ class LlamaServer:
         while time.time() - t0 < timeout:
             if self.proc.poll() is not None:
                 time.sleep(0.5)  # let the log flush
+                self.sync_log()
                 if "couldn't bind" in tail(self.log_path, 200):
                     raise PortInUse(f"port {self.port} is already in use (log: {self.log_path})")
                 raise RuntimeError(f"llama-server exited with code {self.proc.returncode}; "
@@ -190,7 +195,7 @@ class LlamaServer:
                 self.load_seconds = round(time.time() - t0, 2)
                 return self.load_seconds
             time.sleep(1)
-        self.stop()
+        self.stop()  # also copies the log
         raise TimeoutError(f"llama-server not ready after {timeout}s:\n{tail(self.log_path)}")
 
     def stop(self) -> None:
@@ -201,6 +206,21 @@ class LlamaServer:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
         self.proc = None
+        self.sync_log()
+
+    def sync_log(self) -> None:
+        """Copy the local log to its destination (Drive). Safe to call any time."""
+        if self.log_path != self.log_dest and self.log_path.exists():
+            try:
+                self.log_dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(self.log_path, self.log_dest)
+            except OSError as e:
+                print(f"could not copy server log to {self.log_dest}: {e}")
+
+    def exit_status(self) -> dict:
+        """How the process ended: exit code, or the signal that killed it."""
+        code = self.proc.poll() if self.proc else None
+        return describe_exit(code)
 
     @property
     def pid(self) -> int | None:
@@ -245,6 +265,36 @@ class LlamaServer:
 
     def __exit__(self, *exc):
         self.stop()
+
+
+def local_log_path(dest: Path) -> Path:
+    """Where to actually write a server log: local disk when dest is on a FUSE mount
+    (Google Drive in Colab), else dest itself."""
+    dest = Path(dest)
+    if str(dest).startswith("/content/drive") or os.getenv("BENCH_LOCAL_LOGS"):
+        local_dir = Path(os.getenv("BENCH_LOCAL_LOGS") or "/content/bench_logs")
+        local_dir.mkdir(parents=True, exist_ok=True)
+        return local_dir / dest.name
+    return dest
+
+
+def describe_exit(code: int | None) -> dict:
+    """Popen returncode -> readable status. Negative = killed by that signal; 137 or -9 =
+    SIGKILL, usually the kernel out-of-memory killer or the runtime itself."""
+    if code is None:
+        return {"exit_code": None, "status": "running or unknown"}
+    out = {"exit_code": code}
+    sig = -code if code < 0 else (code - 128 if code > 128 else None)
+    if sig:
+        linux = {1: "SIGHUP", 2: "SIGINT", 6: "SIGABRT", 7: "SIGBUS", 9: "SIGKILL", 11: "SIGSEGV",
+                 13: "SIGPIPE", 15: "SIGTERM"}   # fixed numbers on Linux (Colab)
+        out["signal"] = linux.get(sig, f"signal {sig}")
+    out["status"] = {"SIGKILL": "killed (SIGKILL: likely out of host memory or killed by the runtime)",
+                     "SIGSEGV": "crashed (segmentation fault)", "SIGABRT": "aborted (assert / GGML_ABORT)",
+                     "SIGTERM": "terminated", "SIGPIPE": "broken pipe (log/output write failed)",
+                     "SIGBUS": "bus error (file read failed, e.g. model on a flaky mount)"
+                     }.get(out.get("signal"), "exited" if code >= 0 else "killed by signal")
+    return out
 
 
 def free_port(preferred: int = 8181) -> int:
