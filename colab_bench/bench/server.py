@@ -174,7 +174,13 @@ class LlamaServer:
                 "--jinja",           # model's own chat template => native tool calling
                 "--metrics", "--no-webui",
                 "--alias", self.model["key"],
-                *self.extra_args]
+                # Host RAM: llama-server keeps old prompts in RAM (8 GB by default) and, for
+                # sliding-window / hybrid models, up to 32 context checkpoints per slot. Colab
+                # has 12.7 GB in total: the defaults got the server killed mid-run.
+                "--cache-ram", os.getenv("LLAMA_CACHE_RAM_MIB", "2048"),
+                "--ctx-checkpoints", str(self.model.get("ctx_checkpoints", 8)),
+                "-lv", "4",          # prints the model/KV/compute buffer sizes (hidden at 3)
+                *self.extra_args]    # last, so extra args override the ones above
 
     def start(self, timeout: float = 900) -> float:
         """Start and wait until /health says ok. Returns load time in seconds."""
@@ -231,6 +237,18 @@ class LlamaServer:
         with urllib.request.urlopen(self.base_url + path, timeout=timeout) as r:
             body = r.read().decode("utf-8", "replace")
         return body
+
+    def healthy(self, tries: int = 4) -> bool:
+        """False only if the process is gone or /health keeps failing: one slow answer
+        from a busy server must not trigger a restart."""
+        for i in range(tries):
+            if self.health() == "ok":
+                return True
+            if self.proc is None or self.proc.poll() is not None:
+                return False
+            if i < tries - 1:
+                time.sleep(5)
+        return False
 
     def health(self) -> str:
         try:
@@ -349,6 +367,8 @@ def parse_server_log(text: str) -> dict:
     for dev, kind, mib in _BUF.findall(text):
         kind = kind.lower()
         mib = float(mib)
+        if kind == "compute":  # printed again when it grows: keep the largest, do not add up
+            mib = max(0.0, mib - info["buffers_mib"].get(f"{dev} {kind}", 0))
         info["buffers_mib"][f"{dev} {kind}"] = info["buffers_mib"].get(f"{dev} {kind}", 0) + mib
         # CUDA0, CUDA1 = GPU memory; CUDA_Host / CPU / CPU_Mapped = host memory
         side = "gpu_mib" if re.fullmatch(r"(CUDA|GPU|ROCm|Vulkan)\d+", dev) else "host_mib"

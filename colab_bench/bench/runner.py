@@ -39,6 +39,29 @@ def status_of(rec: dict) -> str:
     return "pass" if rec.get("passed_strict") else "fail"
 
 
+def rescore(rec: dict, suite: dict[str, dict] | None = None) -> dict:
+    """Apply today's answer key and rules to a stored record (the answer and the tool calls
+    are kept, so old runs need no GPU time to be corrected). An empty answer never passes."""
+    if rec.get("error") or status_of(rec) == "error":
+        return rec
+    from run_eval import score_answer
+    rec = dict(rec)
+    q = (suite or {}).get(rec["id"])
+    if q and q.get("query") == rec.get("query"):
+        rec.update(score_answer(q, rec.get("tools_called") or [], rec.get("answer") or ""))
+    if "answer" in rec and not (rec["answer"] or "").strip():
+        rec["empty_answer"], rec["passed"], rec["terms_ok"] = True, False, False
+    rec["passed_strict"] = bool(rec.get("passed") and rec.get("args_ok") is not False)
+    rec["status"] = "pass" if rec["passed_strict"] else "fail"
+    return rec
+
+
+def scored_records(path) -> list[dict]:
+    """latest_records() with today's scoring applied: what every report uses."""
+    suite = {q["id"]: q for q in read_jsonl(QUESTIONS_DIR / "suite.jsonl")}
+    return [rescore(r, suite) for r in latest_records(path)]
+
+
 def latest_records(path) -> list[dict]:
     """One record per question id: the last one written (a retried question appears twice)."""
     by_id = {}
@@ -158,7 +181,7 @@ def failed_scoring(q: dict) -> dict:
 # agent
 # --------------------------------------------------------------------------- #
 def build_bench_agent(base_url: str, model_name: str, recorder: CallRecorder,
-                      timeout: float = 600, thinking: str = "", max_tokens: int | None = None):
+                      timeout: float = 1800, thinking: str = "", max_tokens: int | None = None):
     """CareerGPT's own build_agent() with the OpenAI-compatible model from careergpt/llm.py."""
     os.environ.setdefault("LANGCHAIN_OPENAI_TCP_KEEPALIVE", "0")  # silences a proxy warning on Colab
     os.environ.update({"LLM_PROVIDER": "openai_compat", "LLM_BASE_URL": base_url.rstrip("/") + "/v1",
@@ -185,6 +208,7 @@ def run_question(agent, q: dict, recorder: CallRecorder, sampler=None, static_gp
     if q.get("resume_text"):
         payload["uploaded_resume_text"] = q["resume_text"]
     messages, error = [], ""
+    earlier_calls = len(recorder.for_question(q["id"]))  # a retried question: count only this attempt
     t0 = time.time()
     try:
         for state in agent.stream(payload, cfg, stream_mode="values"):
@@ -198,7 +222,7 @@ def run_question(agent, q: dict, recorder: CallRecorder, sampler=None, static_gp
     if sampler:
         sampler.set_tag("idle")
 
-    q_calls = recorder.for_question(q["id"])
+    q_calls = recorder.for_question(q["id"])[earlier_calls:]
     if not error and q_calls and q_calls[-1].get("error"):
         # CareerGPT's ModelRetryMiddleware retries twice, then turns the failure into an
         # AI message instead of raising: count the question as failed by an API error.
@@ -225,6 +249,8 @@ def run_question(agent, q: dict, recorder: CallRecorder, sampler=None, static_gp
     # tool outputs, for the optional faithfulness judge run later on a laptop
     rec["tool_outputs"] = [{"tool": getattr(m, "name", "") or "", "content": _text(m)[:6000]}
                            for m in messages if getattr(m, "type", "") == "tool"]
+    if not answer.strip():
+        rec["passed"] = rec["terms_ok"] = False  # an empty answer never passes
     rec["passed_strict"] = bool(rec["passed"] and rec["args_ok"] is not False and not error)
     rec["status"] = "error" if is_infra_error(error) else ("pass" if rec["passed_strict"] else "fail")
     return rec

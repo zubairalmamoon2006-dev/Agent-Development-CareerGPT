@@ -7,10 +7,31 @@ from pathlib import Path
 from .common import TOOL_COLLECTION, mean, pct, rate, read_jsonl
 
 
+def memory_split(static: dict, sweep: list[dict], model: dict, n_ctx: int | None) -> tuple[dict, float | None]:
+    """(GPU MiB per part, KV bytes per token). From the server log when it has the buffer
+    lines; otherwise estimated from the sweep: static memory grows linearly with the context
+    size, the slope is the KV cost of a token, and the weights are the size of the file."""
+    log = static.get("server_log") or {}
+    if (log.get("gpu_mib") or {}).get("model"):
+        return {**log["gpu_mib"], "source": "server log"}, log.get("kv_bytes_per_token")
+    pts = {r["n_ctx"]: r["static_gpu_mib"] for r in sweep if r.get("static_gpu_mib") and not r.get("error")}
+    total = static.get("llm_static_gpu_mib")
+    if len(pts) < 2 or not total or not n_ctx:
+        return {}, None
+    mx, my = sum(pts) / len(pts), sum(pts.values()) / len(pts)
+    slope = sum((x - mx) * (y - my) for x, y in pts.items()) / sum((x - mx) ** 2 for x in pts)
+    if slope <= 0:
+        return {}, None
+    kv = round(slope * n_ctx, 1)
+    weights = round(min((model.get("file_bytes") or 0) / 2**20, total - kv), 1)
+    return {"model": weights, "kv": kv, "compute": round(max(0, total - kv - weights), 1),
+            "source": "estimated from the context sweep"}, round(slope * 2**20, 1)
+
+
 def summarize(model_dir: str | Path, gpu_hour_usd_ref: float = 0.0, out_path: str | Path | None = None) -> dict:
     d = Path(model_dir)
-    from .runner import latest_records, status_of
-    allq = [q for q in latest_records(d / "questions.jsonl") if not str(q["id"]).startswith("load")]
+    from .runner import scored_records, status_of
+    allq = [q for q in scored_records(d / "questions.jsonl") if not str(q["id"]).startswith("load")]
     # infrastructure errors (server down / hung) say nothing about the model: report them
     # separately and leave them out of every accuracy, latency and token figure
     infra = [q for q in allq if status_of(q) == "error"]
@@ -31,10 +52,18 @@ def summarize(model_dir: str | Path, gpu_hour_usd_ref: float = 0.0, out_path: st
             v["called_when_expected"] += col in q.get("collections_called", [])
     multi = [q for q in qs if len(q.get("expected_tools", [])) + len(q.get("expected_any", [])) >= 2]
     with_args = [q for q in qs if q.get("args_ok") is not None]
+    # API errors of the attempts that count (latest per question, server was up). Calls of
+    # superseded attempts and of a dead server are reported apart, not in the rate.
     errs: dict[str, int] = {}
-    for c in read_jsonl(d / "calls.jsonl"):
+    for q in qs:
+        for k, v in (q.get("api_errors") or {}).items():
+            errs[k] = errs.get(k, 0) + v
+    n_calls = sum(q.get("llm_calls", 0) for q in qs)
+    all_errs: dict[str, int] = {}
+    for c in calls:
         if c.get("error"):
-            errs[c["error"]] = errs.get(c["error"], 0) + 1
+            all_errs[c["error"]] = all_errs.get(c["error"], 0) + 1
+    other_errs = {k: v - errs.get(k, 0) for k, v in all_errs.items() if v > errs.get(k, 0)}
     q_errs: dict[str, int] = {}
     for q in qs:
         if q.get("error"):
@@ -47,6 +76,16 @@ def summarize(model_dir: str | Path, gpu_hour_usd_ref: float = 0.0, out_path: st
     ok_calls = [c for c in calls if not c.get("error")]
     e2e = [q["e2e_s"] for q in qs]
     static = meta.get("static_memory", {})
+    ctx_sweep = read_jsonl(d / "context_sweep.jsonl")
+    mem_sweep = read_jsonl(d / "ctx_memory_sweep.jsonl")
+    split, kv_bpt = memory_split(static, mem_sweep, meta.get("model", {}), meta.get("ctx_per_slot"))
+    if kv_bpt:
+        for q in qs:
+            if not q.get("max_kv_used_mib") and q.get("max_context_tokens"):
+                q["max_kv_used_mib"] = round(q["max_context_tokens"] * kv_bpt / 2**20, 1)
+        for r in ctx_sweep:
+            if not r.get("kv_used_mib") and r.get("context_tokens"):
+                r["kv_used_mib"] = round(r["context_tokens"] * kv_bpt / 2**20, 1)
     total_gpu_s = sum(e2e)
     rate_usd = meta.get("gpu_hour_usd", 0.0) or gpu_hour_usd_ref
     s = {
@@ -93,7 +132,7 @@ def summarize(model_dir: str | Path, gpu_hour_usd_ref: float = 0.0, out_path: st
             "ttft_p95_s": pct([c.get("ttft_s") for c in ok_calls], .95),
             "prefill_tps_mean": mean([c.get("prompt_tps") for c in ok_calls if (c.get("prompt_n") or 0) > 64]),
             "gen_tps_mean": mean([c.get("gen_tps") for c in ok_calls if (c.get("predicted_n") or 0) > 8]),
-            "llm_calls_per_question": rate(len(calls), n),
+            "llm_calls_per_question": rate(n_calls, n),
             "prompt_cache_hit_share": rate(sum(c.get("cache_n") or 0 for c in ok_calls),
                                            sum((c.get("cache_n") or 0) + (c.get("prompt_n") or 0) for c in ok_calls)),
         },
@@ -105,8 +144,9 @@ def summarize(model_dir: str | Path, gpu_hour_usd_ref: float = 0.0, out_path: st
             "reasoning_chars_per_question": mean([q.get("reasoning_chars") for q in qs]),
             "max_context_tokens": max((q.get("max_context_tokens", 0) for q in qs), default=0),
         },
-        "errors": {"api_errors_by_type": errs, "api_calls": len(read_jsonl(d / "calls.jsonl")),
-                   "api_error_rate": rate(sum(errs.values()), len(read_jsonl(d / "calls.jsonl"))),
+        "errors": {"api_errors_by_type": errs, "api_calls": n_calls,
+                   "api_error_rate": rate(sum(errs.values()), n_calls),
+                   "superseded_or_server_down_errors": other_errs,
                    "question_errors_by_type": q_errs},
         "cost": {
             "actual_usd": 0.0, "gpu_hour_usd_used": rate_usd, "gpu_hours": round(total_gpu_s / 3600, 3),
@@ -117,22 +157,22 @@ def summarize(model_dir: str | Path, gpu_hour_usd_ref: float = 0.0, out_path: st
                                          if qs else None),
         },
         "memory": {
-            "static": static,
+            "static": static, "split_mib": split, "kv_bytes_per_token": kv_bpt,
             "dynamic": {
                 "peak_gpu_used_mib": max((q.get("peak_gpu_used_mib", 0) for q in qs), default=0),
                 "dynamic_gpu_mib_max": max((q.get("dynamic_gpu_mib", 0) for q in qs), default=0),
                 "dynamic_gpu_mib_mean": mean([q.get("dynamic_gpu_mib") for q in qs]),
                 "kv_used_mib_max": max((q.get("max_kv_used_mib", 0) for q in qs), default=0),
                 "kv_used_mib_mean": mean([q.get("max_kv_used_mib") for q in qs]),
-                "kv_reserved_mib": (static.get("server_log", {}).get("gpu_mib", {}).get("kv")),
+                "kv_reserved_mib": split.get("kv"),
                 "server_rss_peak_mib": max((q.get("peak_server_rss_mib", 0) for q in qs), default=0),
                 "python_rss_peak_mib": max((q.get("peak_python_rss_mib", 0) for q in qs), default=0),
                 "host_used_peak_mib": max((q.get("peak_host_used_mib", 0) for q in qs), default=0),
             },
         },
         "load_test": read_jsonl(d / "load_test.jsonl"),
-        "context_sweep": read_jsonl(d / "context_sweep.jsonl"),
-        "ctx_memory_sweep": read_jsonl(d / "ctx_memory_sweep.jsonl"),
+        "context_sweep": ctx_sweep,
+        "ctx_memory_sweep": mem_sweep,
     }
     # A folder shared with you as Viewer (a Drive shortcut) is read-only: write elsewhere then.
     target = Path(out_path) if out_path else d / "summary.json"
@@ -163,8 +203,9 @@ def flat_row(s: dict) -> dict:
         "api_error_rate": s["errors"]["api_error_rate"],
         "usd_per_1k_q": s["cost"]["usd_per_1k_questions"],
         "static_llm_gpu_mib": st.get("llm_static_gpu_mib"),
-        "weights_mib": st.get("server_log", {}).get("gpu_mib", {}).get("model"),
-        "kv_reserved_mib": st.get("server_log", {}).get("gpu_mib", {}).get("kv"),
+        "weights_mib": mem["split_mib"].get("model"),
+        "kv_reserved_mib": mem["split_mib"].get("kv"),
+        "memory_split_source": mem["split_mib"].get("source"),
         "dynamic_gpu_mib_max": mem["dynamic"]["dynamic_gpu_mib_max"],
         "kv_used_mib_max": mem["dynamic"]["kv_used_mib_max"],
         "peak_gpu_mib": mem["dynamic"]["peak_gpu_used_mib"],

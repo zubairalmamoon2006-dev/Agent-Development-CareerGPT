@@ -56,7 +56,8 @@ def _args():
     p.add_argument("--category", default="")
     p.add_argument("--budget-min", type=float, default=0, help="stop starting questions after N minutes")
     p.add_argument("--questions", default=str(QUESTIONS_DIR / "suite.jsonl"))
-    p.add_argument("--timeout", type=float, default=600, help="seconds per model call")
+    p.add_argument("--timeout", type=float, default=1800,
+                   help="seconds per model call (a dense 31B on a T4 can need 10 min for a long one)")
     p.add_argument("--max-tokens", type=int, default=4096,
                    help="cap on generated tokens per call (stops runaway thinking from filling the context); 0 = none")
     p.add_argument("--interval", type=float, default=0.2, help="memory sample interval (s)")
@@ -165,7 +166,7 @@ class ServerCtl:
         if time.time() - getattr(self, "_synced", 0) > 120:  # keep the Drive copy of the log fresh
             self.srv.sync_log()
             self._synced = time.time()
-        return self.srv.health() == "ok"
+        return self.srv.healthy()
 
     def restart(self, reason: str) -> bool:
         from .server import tail

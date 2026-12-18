@@ -80,6 +80,10 @@ Results are saved to Drive after every question, so nothing is lost. To continue
 cells **1 to 8** again. After a full disconnect, cell 7 downloads the model again (a few minutes). Cell 8 continues where
 it stopped.
 
+**Gemma 4 31B** is the slowest of the three. We estimate 4-8 minutes per question, so plan the 79
+questions over 2-4 sessions with `BUDGET_MIN = 150`, and always run `smoke` first. Cell 8 prints
+the context size it managed to load: include it when you report back.
+
 To end a session on your own terms, set `BUDGET_MIN = 120` in cell 1: cell 8 stops starting new
 questions after 120 minutes, and you continue later.
 

@@ -163,7 +163,9 @@ py -3.11 eval/run_eval.py --judge-file judge_in.json
 
 ## 6. Troubleshooting
 
-- **Out of GPU memory at start:** with `--ctx 0` (the default), the runner tries the model's context sizes from largest to smallest (Gemma: 24k, 16k, 12k). To force one, use `--ctx 16384`. For Gemma, the KV cache is already q8_0. As a last resort, add `--extra-args "-ngl 60"` to keep some layers on the CPU (slower, and static memory then covers fewer layers).
+- **Server killed mid-run (SIGKILL, no error in its log):** the 12.7 GB of host RAM ran out. llama-server keeps old prompts in RAM; the runner limits that to 2 GB (`--cache-ram`) and limits the context checkpoints per slot. To go lower, set `os.environ["LLAMA_CACHE_RAM_MIB"] = "0"` before cell 8.
+- **Scores changed after an update:** reports re-apply the current answer keys to the stored answers, so old results are corrected without running the model again. An empty answer always fails. `api_error_rate` counts only the latest attempt of each question; calls to a dead server are listed under `superseded_or_server_down_errors`.
+- **Out of GPU memory at start:** with `--ctx 0` (the default), the runner tries the model's context sizes from largest to smallest (Gemma: 32k, 24k, 16k, 12k). To force one, use `--ctx 16384`. For Gemma, the KV cache is already q8_0. As a last resort, add `--extra-args "-ngl 60"` to keep some layers on the CPU (slower, and static memory then covers fewer layers).
 - **The prebuilt llama.cpp does not run:** `setup` falls back to building from source for the T4 (about 10–15 min). `LLAMA_CPP_TAG` picks another release (default `b13435`; MiniCPM5 needs b12847 or later).
 - **Tool-call loops (same tool called again and again):** these have been reported for some Qwen models. The recursion limit (30 steps) stops a question, which is recorded as an error. Try `--thinking off`, or llama.cpp's sampling options in `--extra-args`.
 - **Host RAM:** Colab has ~12 GB. If the runtime crashes while loading, add `--extra-args "--load-mode none"` (no memory-mapping of the model file).

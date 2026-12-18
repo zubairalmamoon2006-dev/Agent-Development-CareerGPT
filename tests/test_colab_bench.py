@@ -331,3 +331,65 @@ def test_summarize_read_only_folder(tmp_path, monkeypatch):
     compare(tmp_path, charts=False)
     assert (tmp_path / "_comparison" / "summaries" / "m.json").exists()
     assert not (tmp_path / "m" / "summary.json").exists()
+
+
+def _row(i, **k):
+    return {"id": i, "query": f"q {i}", "error": "", "passed": True, "passed_strict": True, "tools_ok": True,
+            "terms_ok": True, "args_ok": None, "answer": "fine", "e2e_s": 3.0, "tools_called": [],
+            "llm_calls": 3, "api_errors": {}, "max_context_tokens": 16384, **k}
+
+
+def test_summary_corrects_old_results(tmp_path):
+    """Results written before the fixes: empty answers, superseded calls, no buffer lines."""
+    from colab_bench.bench.common import append_jsonl
+    out = tmp_path / "questions.jsonl"
+    append_jsonl(out, _row("c", error="APIError: connection (after 3 calls)", passed=False, passed_strict=False))
+    append_jsonl(out, _row("a"))
+    append_jsonl(out, _row("b", answer=" ", empty_answer=True))
+    append_jsonl(out, _row("c"))
+    append_jsonl(out, _row("d", error="BadRequest: 400", passed=False, passed_strict=False, answer="",
+                           api_errors={"context_overflow": 1}))
+    for e in ["connection"] * 3 + [""] * 11 + ["context_overflow"]:
+        append_jsonl(tmp_path / "calls.jsonl", {"phase": "question", "error": e, "latency_s": 1})
+    append_jsonl(tmp_path / "sessions.jsonl", {"ctx_per_slot": 32768, "model": {"file_bytes": 8000 * 2**20},
+                                               "static_memory": {"llm_static_gpu_mib": 9000.0, "server_log": {}}})
+    for ctx in (4096, 8192, 16384):
+        append_jsonl(tmp_path / "ctx_memory_sweep.jsonl", {"n_ctx": ctx, "static_gpu_mib": 8100 + ctx / 40.96})
+    s = summary.summarize(tmp_path)
+    assert s["accuracy"]["pass_rate_strict"] == 0.5 and s["tool_reliability"]["empty_answers"] == 1
+    assert s["errors"]["api_error_rate"] == round(1 / 12, 3)
+    assert s["errors"]["superseded_or_server_down_errors"] == {"connection": 3}
+    assert s["latency"]["llm_calls_per_question"] == 3
+    assert s["memory"]["split_mib"]["kv"] == 800.0 and s["memory"]["split_mib"]["model"] == 8000.0
+    assert s["memory"]["dynamic"]["kv_used_mib_max"] == 400.0
+    assert summary.flat_row(s)["weights_mib"] == 8000.0
+
+
+def test_server_command_limits_host_ram(tmp_path, monkeypatch):
+    from colab_bench.bench.models import get_model
+    cmd = lambda key, **k: server.LlamaServer(tmp_path / "x", tmp_path / "m", get_model(key), **k).command()
+    c = cmd("gemma4-31b-iq3")
+    assert c[c.index("--cache-ram") + 1] == "2048" and c[c.index("--ctx-checkpoints") + 1] == "4"
+    assert c[c.index("-lv") + 1] == "4"
+    monkeypatch.setenv("LLAMA_CACHE_RAM_MIB", "0")
+    c = cmd("qwen3.8-27b-iq3", extra_args=["--cache-ram", "512"])
+    assert c[c.index("--cache-ram") + 1] == "0" and c[-2:] == ["--cache-ram", "512"]
+
+
+def test_compute_buffer_printed_twice_is_not_added():
+    line = "x: CUDA0 compute buffer size = {} MiB\n"
+    assert server.parse_server_log(line.format(400) + line.format(450))["gpu_mib"]["compute"] == 450
+
+
+def test_one_slow_health_answer_is_not_a_crash(tmp_path, monkeypatch):
+    s = _FakeServer(tmp_path, "")
+    monkeypatch.setattr(server.time, "sleep", lambda *_: None)
+
+    class Alive:
+        def poll(self): return None
+    s.proc = Alive()
+    answers = iter(["down", "ok"])
+    s.health = lambda: next(answers)
+    assert s.healthy()
+    s.health = lambda: "down"
+    assert not s.healthy()

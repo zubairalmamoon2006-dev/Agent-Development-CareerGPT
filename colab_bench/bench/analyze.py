@@ -60,14 +60,15 @@ def compare(root: Path, gpu_hour_usd: float = 0.0, charts: bool = True) -> list[
     _write_csv(out / "collection_recall.csv", col_rows)
     fails = []
     for k in sums:
-        from .runner import latest_records, status_of
-        for q in latest_records(root / k / "questions.jsonl"):
+        from .runner import scored_records, status_of
+        for q in scored_records(root / k / "questions.jsonl"):
             if status_of(q) != "pass":
                 fails.append({"model": k, "id": q["id"], "status": status_of(q), "category": q.get("category"),
                               "missing_tools": "|".join(q.get("missing_tools", [])),
                               "forbidden": "|".join(q.get("forbidden_called", [])),
                               "missing_terms": "|".join(q.get("missing_terms", [])),
                               "missing_args": "|".join(q.get("missing_args", [])),
+                              "empty_answer": bool(q.get("empty_answer")),
                               "error": q.get("error", "")[:120], "tools_called": "|".join(q.get("tools_called", []))})
     _write_csv(out / "failures.csv", fails)
 
@@ -141,13 +142,13 @@ def make_charts(root: Path, sums: dict, rows: list[dict], out: Path):
 
     # memory: static breakdown + dynamic on top
     fig, ax = plt.subplots(figsize=(8, 4.2))
-    parts = [("weights", lambda s: s["memory"]["static"].get("server_log", {}).get("gpu_mib", {}).get("model", 0)),
-             ("KV cache reserved", lambda s: s["memory"]["static"].get("server_log", {}).get("gpu_mib", {}).get("kv", 0)
-              + s["memory"]["static"].get("server_log", {}).get("gpu_mib", {}).get("rs", 0)),
-             ("compute buffers", lambda s: s["memory"]["static"].get("server_log", {}).get("gpu_mib", {}).get("compute", 0)),
+    parts = [("weights", lambda s: (s["memory"].get("split_mib") or {}).get("model", 0)),
+             ("KV cache reserved", lambda s: (s["memory"].get("split_mib") or {}).get("kv", 0)
+              + (s["memory"].get("split_mib") or {}).get("rs", 0)),
+             ("compute buffers", lambda s: (s["memory"].get("split_mib") or {}).get("compute", 0)),
              ("other static (CUDA context, embedder)", lambda s: max(0, s["memory"]["static"].get("total_static_gpu_mib", 0)
               - s["memory"]["static"].get("baseline_gpu_mib", 0)
-              - sum(v for v in s["memory"]["static"].get("server_log", {}).get("gpu_mib", {}).values()))),
+              - sum(v for v in (s["memory"].get("split_mib") or {}).values() if not isinstance(v, str)))),
              ("dynamic peak over static", lambda s: max(0, s["memory"]["dynamic"].get("dynamic_gpu_mib_max") or 0))]
     bottom = [0.0] * len(rows)
     for i, (lab, fn) in enumerate(parts):

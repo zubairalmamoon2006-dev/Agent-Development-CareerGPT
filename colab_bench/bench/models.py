@@ -53,9 +53,13 @@ MODELS = {
         "active_params": 31_273_088_876,
         "architecture": "gemma4 (dense, sliding-window + global attention)",
         "license": "Apache-2.0",
-        # Tightest fit on a T4 (11.8 GB of weights): q8_0 KV cache, largest ctx that loads.
-        "ctx": 16384,
-        "ctx_candidates": [24576, 16384, 12288],
+        # Tightest fit on a T4 (11.8 GB of weights). Only 10 of the 60 layers are global, so
+        # with a q8_0 KV cache 32k costs ~1.3 GiB + ~0.6 GiB for the sliding-window layers:
+        # ~14 GB in total (estimate). Smaller sizes are tried if it does not load.
+        "ctx": 32768,
+        "ctx_candidates": [32768, 24576, 16384, 12288],
+        # one checkpoint holds the whole sliding-window cache (~0.6 GiB of host RAM)
+        "ctx_checkpoints": 4,
         "min_llama_build": 0,
         "extra_args": ["-ctk", "q8_0", "-ctv", "q8_0"],
     },
