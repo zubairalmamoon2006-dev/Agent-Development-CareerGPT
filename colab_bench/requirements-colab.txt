@@ -1,0 +1,7 @@
+# On top of the repo's requirements.txt, for the Colab benchmark.
+langchain-openai
+nvidia-ml-py
+psutil
+pandas
+matplotlib
+huggingface_hub

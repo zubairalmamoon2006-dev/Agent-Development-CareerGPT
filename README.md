@@ -895,3 +895,7 @@ See [`frontend/ATTRIBUTIONS.md`](frontend/ATTRIBUTIONS.md) and
 [`frontend/guidelines/Guidelines.md`](frontend/guidelines/Guidelines.md).
 The web UI originates from a
 [Figma Make design](https://www.figma.com/design/gtXjqZ2gaRxPRbrtz1NIcs/CareerGPT-Web-App-UI-Design).
+
+## Testing open models on a free Colab GPU
+
+`colab_bench/` runs this agent against open models (MiniCPM5, Qwen3.8 27B, Gemma 4 31B) loaded with llama.cpp in a Colab notebook and records accuracy, tool-calling reliability, latency, tokens, errors, cost, throughput and static/dynamic memory. See [colab_bench/README.md](colab_bench/README.md). The agent uses Gemini unless `LLM_PROVIDER=openai_compat` is set (`careergpt/llm.py`).

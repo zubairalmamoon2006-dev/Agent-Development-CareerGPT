@@ -1,0 +1,189 @@
+"""colab_bench: recorder, runner, load test and summary against a MOCK
+OpenAI-compatible server (no GPU, no model, no Gemini)."""
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from colab_bench.bench import loadtest, runner, server, summary
+from colab_bench.bench.recorder import CallRecorder, classify_error, parse_call
+
+SERVER_LOG = """
+print_info: file type   = IQ3_XXS - 3.0625 bpw
+print_info: model params     = 27.32 B
+load_tensors: offloaded 65/65 layers to GPU
+load_tensors:        CUDA0 model buffer size = 10240.50 MiB
+load_tensors:   CPU_Mapped model buffer size =   515.00 MiB
+llama_context: n_ctx         = 16384
+llama_context: flash_attn    = auto
+llama_kv_cache:      CUDA0 KV buffer size =  1024.00 MiB
+llama_context:      CUDA0 compute buffer size =   600.00 MiB
+llama_context:  CUDA_Host compute buffer size =    40.00 MiB
+"""
+
+
+def test_parse_server_log():
+    info = server.parse_server_log(SERVER_LOG)
+    assert info["gpu_mib"] == {"model": 10240.5, "kv": 1024.0, "compute": 600.0}
+    assert info["host_mib"]["model"] == 515.0
+    assert info["params_reported"] == pytest.approx(27.32e9)
+    assert info["n_ctx"] == 16384
+    assert info["layers_on_gpu"] == "65/65"
+    assert info["kv_bytes_per_token"] == 1024 * 2**20 / 16384
+
+
+def test_prometheus():
+    m = server.parse_prometheus("# HELP x\nllamacpp:prompt_tokens_total 12\nllamacpp:requests_processing 1\n")
+    assert m == {"llamacpp:prompt_tokens_total": 12.0, "llamacpp:requests_processing": 1.0}
+
+
+def test_classify_error():
+    assert classify_error(400, '{"error":{"message":"the request exceeds the available context size"}}', None) == "context_overflow"
+    assert classify_error(500, "boom", None) == "http_5xx"
+    assert classify_error(503, "loading", None) == "http_503_busy"
+    assert classify_error(200, "", None) == ""
+
+
+# --------------------------------------------------------------------------- #
+# mock llama-server: tool call first, then an answer citing the source label
+# --------------------------------------------------------------------------- #
+TIMINGS = {"cache_n": 100, "prompt_n": 900, "prompt_ms": 450.0, "prompt_per_token_ms": 0.5,
+           "prompt_per_second": 2000.0, "predicted_n": 40, "predicted_ms": 800.0,
+           "predicted_per_token_ms": 20.0, "predicted_per_second": 50.0}
+
+
+class Mock(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, obj):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path.startswith("/health"):
+            return self._send(200, {"status": "ok"})
+        return self._send(200, {})
+
+    def do_POST(self):
+        req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/tokenize":
+            return self._send(200, {"tokens": list(range(len(req["content"]) // 4))})
+        msgs = req["messages"]
+        user = next(m["content"] for m in msgs if m["role"] == "user")
+        if "OVERFLOW" in user:
+            return self._send(400, {"error": {"message": "the request exceeds the available context size"}})
+        usage = {"prompt_tokens": 1000, "completion_tokens": 40, "total_tokens": 1040,
+                 "prompt_tokens_details": {"cached_tokens": 100}}
+        if req.get("tools") and msgs[-1]["role"] == "user" and "Grounding" not in str(msgs[-1]["content"]):
+            msg = {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {
+                    "name": "search_career_booklets", "arguments": json.dumps({"query": "consulting prep"})}},
+                {"id": "c2", "type": "function", "function": {
+                    "name": "search_institute_policies", "arguments": "{bad json"}}]}
+            finish = "tool_calls"
+        else:
+            msg = {"role": "assistant", "content": "Practise case interviews (source=Placement Blue Book).",
+                   "reasoning_content": "thinking..."}
+            finish = "stop"
+        self._send(200, {"id": "x", "object": "chat.completion", "created": 0, "model": "mock",
+                         "choices": [{"index": 0, "message": msg, "finish_reason": finish}],
+                         "usage": usage, "timings": TIMINGS})
+
+
+@pytest.fixture()
+def mock_url():
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Mock)
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    yield f"http://127.0.0.1:{httpd.server_address[1]}"
+    httpd.shutdown()
+
+
+@pytest.fixture()
+def fake_search(monkeypatch):
+    from careergpt import tools
+    monkeypatch.setattr(tools, "search", lambda key, q, **kw:
+                        f"[1] source=Placement Blue Book similarity=0.80\nCase interviews: practise guesstimates.")
+
+
+def test_parse_call_reads_timings_and_tool_calls():
+    body = json.dumps({"choices": [{"message": {"tool_calls": [
+        {"function": {"name": "a", "arguments": "{}"}}, {"function": {"name": "b", "arguments": "{x"}}]},
+        "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 10, "completion_tokens": 2},
+        "timings": TIMINGS})
+    rec = parse_call('{"messages": []}', 200, body, None)
+    assert rec["tool_calls"] == ["a", "b"] and rec["bad_tool_args_json"] == 1
+    assert rec["context_tokens"] == 900 + 100 + 40
+    assert rec["ttft_s"] == pytest.approx(0.47)
+
+
+def test_runner_end_to_end(mock_url, fake_search, tmp_path):
+    rec = CallRecorder(tmp_path / "calls.jsonl", kv_bytes_per_token=65536)
+    agent = runner.build_bench_agent(mock_url, "mock", rec, timeout=30)
+    qs = [{"id": "t1", "category": "prep", "query": "How do I prepare for consulting interviews?",
+           "expected_tools": ["search_career_booklets"], "must_mention": ["case"],
+           "expected_args": {"search_career_booklets": {"query_contains": "consulting"}}},
+          {"id": "t2", "category": "prep", "query": "OVERFLOW please",
+           "expected_tools": ["search_career_booklets"], "must_mention": []}]
+    out = runner.run_suite(agent, qs, tmp_path, rec, verbose=False)
+    r1, r2 = out
+    assert r1["tools_called"] == ["search_career_booklets"]       # the malformed call is not run
+    assert r1["invalid_tool_calls"] and r1["invalid_tool_calls"][0]["name"] == "search_institute_policies"
+    assert r1["bad_tool_args_json"] == 1
+    assert r1["passed"] and r1["args_ok"] is True
+    assert r1["llm_calls"] >= 2 and r1["input_tokens"] >= 2000 and r1["output_tokens"] >= 80
+    assert r1["max_kv_used_mib"] == pytest.approx(1040 * 65536 / 2**20, 0.01)
+    assert r1["collections_called"] == ["booklets"]
+    assert r2["error"] and not r2["passed"]
+    assert set(r2["api_errors"]) == {"context_overflow"}   # retried by ModelRetryMiddleware
+    assert r2["error"].startswith("APIError: context_overflow")
+    # resume: a second run skips both
+    assert runner.run_suite(agent, qs, tmp_path, rec, verbose=False) == []
+    calls = [json.loads(l) for l in (tmp_path / "calls.jsonl").read_text().splitlines()]
+    assert {c["qid"] for c in calls} == {"t1", "t2"}
+    s = summary.summarize(tmp_path)
+    assert s["questions"] == 2
+    assert s["accuracy"]["routing_rate"] == 0.5
+    assert s["errors"]["api_errors_by_type"]["context_overflow"] >= 1
+    assert s["tool_reliability"]["invalid_tool_calls"] == 1
+
+
+def test_load_level(mock_url, fake_search):
+    r = loadtest.run_level(mock_url, ["q1", "q2"], concurrency=2, duration=1.0, max_tokens=16)
+    # a mock on Windows can drop a connection under a tight loop: allow a few errors
+    assert r["ok"] >= 2 and r["error_rate"] < 0.2 and r["rps"] > 0
+    assert r["p50_ttft_s"] == pytest.approx(0.47)
+
+
+def test_context_sweep(mock_url):
+    out = loadtest.context_sweep(mock_url, [500, 1000], kv_bytes_per_token=1000.0)
+    assert len(out) == 2 and all(not r["error"] for r in out)
+
+
+def test_check_args_alternatives():
+    q = {"expected_args": {"search_placement_blogs": [{"query_contains": "2024-25"}, {"year": "2024-25"}]}}
+    calls = [{"name": "search_placement_blogs", "args": {"query": "quant", "year": "2024-25"}}]
+    assert runner.check_args(q, calls)["args_ok"] is True
+    assert runner.check_args(q, [{"name": "search_placement_blogs", "args": {"query": "quant"}}])["args_ok"] is False
+
+
+def test_suite_file_is_valid():
+    qs = runner.load_suite(tier="full")
+    smoke = runner.load_suite(tier="smoke")
+    assert len(qs) >= 250 and 8 <= len(smoke) <= 15
+    assert {q["id"] for q in smoke} <= {q["id"] for q in qs}
+    half = runner.load_suite(tier="core", shard="0/2") + runner.load_suite(tier="core", shard="1/2")
+    assert len(half) == len(runner.load_suite(tier="core"))
+
+
+def test_notebooks_are_valid_json():
+    for nb in (Path(__file__).resolve().parents[1] / "colab_bench" / "notebooks").glob("*.ipynb"):
+        data = json.loads(nb.read_text(encoding="utf-8"))
+        assert data["nbformat"] == 4 and data["cells"]

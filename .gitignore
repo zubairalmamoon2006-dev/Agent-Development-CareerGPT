@@ -18,3 +18,6 @@ chroma_db*/
 # zipped index for deployment
 chroma_db*.zip
 .chroma_download_*/
+
+# Colab benchmark results (kept on Google Drive)
+bench_results/
