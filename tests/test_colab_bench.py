@@ -234,3 +234,62 @@ def test_other_exit_shows_log_lines(tmp_path):
     with pytest.raises(RuntimeError) as e:
         s.start(timeout=30)
     assert not isinstance(e.value, server.PortInUse) and "out of memory" in str(e.value)
+
+
+def test_infra_errors_are_retried_and_excluded(tmp_path):
+    from colab_bench.bench.common import append_jsonl
+    out = tmp_path / "questions.jsonl"
+    # an old-format row from a dead server (no status field) and a real model failure
+    append_jsonl(out, {"id": "a", "error": "APIError: connection (after 3 calls)", "passed_strict": False,
+                       "passed": False, "e2e_s": 3.0, "tools_called": []})
+    append_jsonl(out, {"id": "b", "error": "", "passed_strict": False, "passed": False, "e2e_s": 30.0,
+                       "tools_called": ["search_career_booklets"]})
+    assert runner.status_of(runner.read_jsonl(out)[0]) == "error"
+    s = summary.summarize(tmp_path)
+    assert s["questions"] == 1 and s["questions_infra_error"] == 1 and s["infra_error_ids"] == ["a"]
+
+    class Ctl:
+        restarts = 0
+        def healthy(self): return True
+        def restart(self, reason): return True
+
+    ran = []
+    import colab_bench.bench.runner as R
+    orig = R.run_question
+    R.run_question = lambda agent, q, *a, **k: ran.append(q["id"]) or {
+        "id": q["id"], "status": "pass", "passed_strict": True, "passed": True, "error": "", "e2e_s": 1.0,
+        "input_tokens": 0, "output_tokens": 0, "tools_called": []}
+    try:
+        R.run_suite(None, [{"id": "a"}, {"id": "b"}], tmp_path, CallRecorder(), verbose=False, server_ctl=Ctl())
+    finally:
+        R.run_question = orig
+    assert ran == ["a"]                      # only the infra-error question is run again
+    assert runner.latest_records(out)[0]["status"] == "pass"
+
+
+def test_stops_after_repeated_infra_errors(tmp_path):
+    import colab_bench.bench.runner as R
+
+    class Dead:
+        def healthy(self): return False
+        def restart(self, reason): return False
+
+    orig = R.run_question
+    R.run_question = lambda *a, **k: pytest.fail("must not run questions with a dead server")
+    try:
+        assert R.run_suite(None, [{"id": "x"}], tmp_path, CallRecorder(), verbose=False, server_ctl=Dead()) == []
+    finally:
+        R.run_question = orig
+
+
+def test_parse_b13435_style_log():
+    log = ("0.00.120.100 I load_tensors:        CUDA0 model buffer size =  8456.31 MiB\n"
+           "0.00.120.101 I load_tensors:   CPU_Mapped model buffer size =   315.00 MiB\n"
+           "0.00.125.000 I llama_context: n_ctx                 = 32768\n"
+           "0.00.126.000 I llama_kv_cache:      CUDA0 KV buffer size =   768.00 MiB\n"
+           "0.00.127.000 I sched_reserve:      CUDA0 compute buffer size =   410.50 MiB\n"
+           "0.00.127.001 I sched_reserve:  CUDA_Host compute buffer size =    72.01 MiB\n")
+    info = server.parse_server_log(log)
+    assert info["gpu_mib"] == {"model": 8456.31, "kv": 768.0, "compute": 410.5}
+    assert info["host_mib"] == {"model": 315.0, "compute": 72.01}
+    assert info["n_ctx"] == 32768 and info["kv_bytes_per_token"] == 768 * 2**20 / 32768

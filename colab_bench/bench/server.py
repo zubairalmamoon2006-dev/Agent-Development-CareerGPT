@@ -285,7 +285,7 @@ def parse_prometheus(text: str) -> dict:
     return out
 
 
-_BUF = re.compile(r"(\S+)\s+(model|KV|RS|compute|output)\s+buffer size\s*=\s*([\d.]+)\s*MiB", re.I)
+_BUF = re.compile(r"([A-Za-z_]+\d*)\s+(model|KV|RS|compute|output)\s+buffer\s+size\s*[=:]\s*([\d.]+)\s*MiB", re.I)
 
 
 def parse_server_log(text: str) -> dict:
@@ -312,7 +312,7 @@ def parse_server_log(text: str) -> dict:
     m = re.search(r"offloaded (\d+)/(\d+) layers to GPU", text)
     if m:
         info["layers_on_gpu"] = f"{m.group(1)}/{m.group(2)}"
-    ctx = re.findall(r"\bn_ctx\s*=\s*(\d+)", text)
+    ctx = re.findall(r"\bn_ctx\s*[=:]\s*(\d+)", text)
     if ctx:
         info["n_ctx"] = int(ctx[-1])
     m = re.search(r"flash_attn\s*=\s*(\S+)", text)

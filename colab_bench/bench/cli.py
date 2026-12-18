@@ -57,7 +57,8 @@ def _args():
     p.add_argument("--budget-min", type=float, default=0, help="stop starting questions after N minutes")
     p.add_argument("--questions", default=str(QUESTIONS_DIR / "suite.jsonl"))
     p.add_argument("--timeout", type=float, default=600, help="seconds per model call")
-    p.add_argument("--max-tokens", type=int, default=0, help="cap on generated tokens per call")
+    p.add_argument("--max-tokens", type=int, default=4096,
+                   help="cap on generated tokens per call (stops runaway thinking from filling the context); 0 = none")
     p.add_argument("--interval", type=float, default=0.2, help="memory sample interval (s)")
     p = sub.add_parser("sweep", help="context-length sweep + memory vs -c")
     common(p)
@@ -152,6 +153,46 @@ def _thinking(args) -> str:
     return {"on": "1", "off": "0"}.get(args.thinking, "")
 
 
+class ServerCtl:
+    """Lets the runner check the server and restart it after a crash. Each crash is saved:
+    the server's exit code and last log lines go to crashes.jsonl and server_crash_<n>.log."""
+
+    def __init__(self, args, model, binary, path, d: Path, srv, sampler=None, max_restarts: int = 3):
+        self.args, self.model, self.binary, self.path, self.d = args, model, binary, path, d
+        self.srv, self.sampler, self.restarts, self.max_restarts = srv, sampler, 0, max_restarts
+
+    def healthy(self) -> bool:
+        return self.srv.health() == "ok"
+
+    def restart(self, reason: str) -> bool:
+        from .server import tail
+        proc = self.srv.proc
+        code = proc.poll() if proc else None
+        n = len(list(self.d.glob("server_crash_*.log")))
+        crash_log = self.d / f"server_crash_{n:02d}.log"
+        crash_log.write_text(tail(self.srv.log_path, 200), encoding="utf-8")
+        append_jsonl(self.d / "crashes.jsonl", {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "reason": reason,
+                                                "exit_code": code, "server_log": str(self.srv.log_path),
+                                                "crash_log": crash_log.name})
+        print(f"!! model server not healthy ({reason}, exit code {code}); last log lines saved to {crash_log}")
+        print(tail(self.srv.log_path, 15))
+        self.srv.stop()
+        if self.restarts >= self.max_restarts:
+            print(f"!! already restarted {self.restarts} times: giving up")
+            return False
+        self.restarts += 1
+        time.sleep(5)
+        try:
+            self.srv = _start_server(self.args, self.model, self.binary, self.path, self.d,
+                                     ctx=self.args.ctx, tag=f"restart{self.restarts}")
+        except Exception as e:
+            print(f"!! restart failed: {str(e)[-300:]}")
+            return False
+        if self.sampler:
+            self.sampler.server_pid = self.srv.pid
+        return True
+
+
 def cmd_setup(args):
     model = get_model(args.model)
     binary, b, path = _install(args, model)
@@ -177,7 +218,7 @@ def cmd_run(args):
     mem["retrieval_warm_s"] = round(time.time() - t, 1)
     mem["after_embedder"] = snapshot(gpu)
 
-    srv, binary, b = None, None, None
+    srv, binary, b, path, ctl = None, None, None, None, None
     if args.base_url:
         base_url, kv_bpt, log_info, load_s = args.base_url, None, {}, None
     else:
@@ -204,6 +245,7 @@ def cmd_run(args):
                "shard": args.shard, "model": model, "gpu": gpu.info(), "llama_build": b,
                "ctx_per_slot": args.ctx or model["ctx"], "thinking": args.thinking or "model default",
                "embed_device": args.embed_device, "gpu_hour_usd": args.gpu_hour_usd,
+               "max_tokens_per_call": args.max_tokens, "server_command": srv.command() if srv else None,
                "python": platform.python_version(), "static_memory": static, "snapshots": mem,
                "n_questions_selected": len(questions)}
     append_jsonl(d / "sessions.jsonl", session)
@@ -223,12 +265,13 @@ def cmd_run(args):
             print(f"warm-up failed: {e}")
         current_qid.reset(tq)
         current_phase.reset(tp)
+        ctl = ServerCtl(args, model, binary, path, d, srv, sampler) if srv else None
         run_suite(agent, questions, d, recorder, sampler, static["total_static_gpu_mib"],
-                  args.gpu_hour_usd, args.budget_min)
+                  args.gpu_hour_usd, args.budget_min, server_ctl=ctl)
     finally:
         sampler.stop()
         if srv:
-            srv.stop()
+            (ctl.srv if ctl else srv).stop()
     s = summarize(d)
     print(json.dumps({k: s[k] for k in ("questions", "accuracy", "latency", "tokens")}, indent=1,
                      default=str)[:3000])

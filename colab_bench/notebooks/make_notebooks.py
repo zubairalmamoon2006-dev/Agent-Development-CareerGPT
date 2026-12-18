@@ -125,6 +125,22 @@ disconnect just run the cell again. Run `smoke` first; if it looks sane run `cor
 !python -m colab_bench.bench.cli run $COMMON --tier $TIER --budget-min $BUDGET_MIN
 """),
     md("""
+### 8b. If cell 8 showed errors: diagnostics
+
+Shows the GPU, any llama-server still running, the crash records and the end of the newest server log.
+Send this output when asking for help.
+"""),
+    code("""
+!nvidia-smi --query-gpu=memory.used,memory.total --format=csv
+!pgrep -a llama-server || echo "no llama-server running"
+!free -m | head -2
+RES_DIR = f"{DRIVE_ROOT}/results/{MODEL}"
+!cat "$RES_DIR/crashes.jsonl" 2>/dev/null || echo "no crashes recorded"
+!ls -t "$RES_DIR"/server-*.log | head -3
+!grep -h -i -E "buffer size|n_ctx  |error|fail|abort|out of memory|exceed" $(ls -t "$RES_DIR"/server-*.log | head -1) | tail -40
+!tail -n 40 $(ls -t "$RES_DIR"/server-*.log | head -1)
+"""),
+    md("""
 ## 9. Context sweep: memory and speed vs context length (~10 min)
 
 Restarts the server at several `-c` values (static memory per context size) and then sends prompts of

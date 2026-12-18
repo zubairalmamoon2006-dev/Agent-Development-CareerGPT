@@ -58,9 +58,10 @@ def compare(root: Path, gpu_hour_usd: float = 0.0, charts: bool = True) -> list[
     _write_csv(out / "collection_recall.csv", col_rows)
     fails = []
     for k in sums:
-        for q in read_jsonl(root / k / "questions.jsonl"):
-            if not q.get("passed_strict"):
-                fails.append({"model": k, "id": q["id"], "category": q.get("category"),
+        from .runner import latest_records, status_of
+        for q in latest_records(root / k / "questions.jsonl"):
+            if status_of(q) != "pass":
+                fails.append({"model": k, "id": q["id"], "status": status_of(q), "category": q.get("category"),
                               "missing_tools": "|".join(q.get("missing_tools", [])),
                               "forbidden": "|".join(q.get("forbidden_called", [])),
                               "missing_terms": "|".join(q.get("missing_terms", [])),

@@ -20,6 +20,32 @@ from .recorder import CallRecorder, current_phase, current_qid
 
 TIERS = ("smoke", "core", "full")
 
+# Errors that say nothing about the model: the server was down, hung or overloaded.
+INFRA_MARKERS = ("APIError: connection", "APIError: timeout", "APIError: http_5xx", "APIError: http_503",
+                 "APIConnectionError", "APITimeoutError", "ConnectError", "ReadTimeout")
+
+
+def is_infra_error(error: str) -> bool:
+    return bool(error) and any(m in error for m in INFRA_MARKERS)
+
+
+def status_of(rec: dict) -> str:
+    """pass / fail / error. 'error' = infrastructure failure: excluded from accuracy and
+    retried on the next run. Older rows without a status are classified from their error."""
+    if rec.get("status") in ("pass", "fail", "error"):
+        return rec["status"]
+    if is_infra_error(rec.get("error", "")):
+        return "error"
+    return "pass" if rec.get("passed_strict") else "fail"
+
+
+def latest_records(path) -> list[dict]:
+    """One record per question id: the last one written (a retried question appears twice)."""
+    by_id = {}
+    for r in read_jsonl(path):
+        by_id[r["id"]] = r
+    return list(by_id.values())
+
 
 # --------------------------------------------------------------------------- #
 # questions
@@ -134,6 +160,7 @@ def failed_scoring(q: dict) -> dict:
 def build_bench_agent(base_url: str, model_name: str, recorder: CallRecorder,
                       timeout: float = 600, thinking: str = "", max_tokens: int | None = None):
     """CareerGPT's own build_agent() with the OpenAI-compatible model from careergpt/llm.py."""
+    os.environ.setdefault("LANGCHAIN_OPENAI_TCP_KEEPALIVE", "0")  # silences a proxy warning on Colab
     os.environ.update({"LLM_PROVIDER": "openai_compat", "LLM_BASE_URL": base_url.rstrip("/") + "/v1",
                        "LLM_MODEL": model_name, "LLM_TIMEOUT": str(timeout),
                        "LLM_ENABLE_THINKING": thinking})
@@ -199,37 +226,58 @@ def run_question(agent, q: dict, recorder: CallRecorder, sampler=None, static_gp
     rec["tool_outputs"] = [{"tool": getattr(m, "name", "") or "", "content": _text(m)[:6000]}
                            for m in messages if getattr(m, "type", "") == "tool"]
     rec["passed_strict"] = bool(rec["passed"] and rec["args_ok"] is not False and not error)
+    rec["status"] = "error" if is_infra_error(error) else ("pass" if rec["passed_strict"] else "fail")
     return rec
 
 
 def run_suite(agent, questions: list[dict], out_dir: Path, recorder: CallRecorder, sampler=None,
               static_gpu_mib: float = 0.0, gpu_hour_usd: float = 0.0, budget_min: float = 0,
-              sleep: float = 0.0, verbose: bool = True) -> list[dict]:
-    """Run questions not yet in out_dir/questions.jsonl. budget_min > 0 stops before a
-    question that would likely run past the budget (based on the mean time so far)."""
+              sleep: float = 0.0, verbose: bool = True, server_ctl=None,
+              max_infra_failures: int = 3) -> list[dict]:
+    """Run questions not yet answered in out_dir/questions.jsonl (questions whose last
+    record is an infrastructure 'error' are run again). budget_min > 0 stops before a
+    question that would likely run past the budget (based on the mean time so far).
+
+    server_ctl (optional): object with healthy() -> bool and restart(reason) -> bool. It
+    is checked before every question and after an infrastructure error; a dead server is
+    restarted and the question retried once. After max_infra_failures infrastructure
+    failures in a row the run stops instead of failing every remaining question."""
     out = Path(out_dir) / "questions.jsonl"
-    done = {r["id"] for r in read_jsonl(out)}
+    done = {r["id"] for r in latest_records(out) if status_of(r) != "error"}
     todo = [q for q in questions if q["id"] not in done]
     if verbose:
         print(f"{len(questions)} questions in selection, {len(done & {q['id'] for q in questions})} "
               f"already done, {len(todo)} to run")
-    t_start, times, results = time.time(), [], []
+    t_start, times, results, infra_streak = time.time(), [], [], 0
     for i, q in enumerate(todo, 1):
         if budget_min:
             avg = sum(times) / len(times) if times else 0
             if (time.time() - t_start + avg) / 60 > budget_min:
                 print(f"time budget of {budget_min} min reached; {len(todo) - i + 1} left for next run")
                 break
+        if server_ctl and not server_ctl.healthy():
+            if not server_ctl.restart(f"down before {q['id']}"):
+                print("model server is down and did not restart: stopping. Re-run to continue.")
+                break
         rec = run_question(agent, q, recorder, sampler, static_gpu_mib, gpu_hour_usd)
+        if rec["status"] == "error" and server_ctl and not server_ctl.healthy():
+            if server_ctl.restart(f"crashed during {q['id']}"):
+                print(f"    server restarted, retrying {q['id']}")
+                rec = run_question(agent, q, recorder, sampler, static_gpu_mib, gpu_hour_usd)
         append_jsonl(out, rec)
         results.append(rec)
         times.append(rec["e2e_s"])
         if verbose:
-            mark = "PASS" if rec["passed_strict"] else "FAIL"
-            err = f" ERROR {rec['error'][:60]}" if rec["error"] else ""
-            print(f"[{i}/{len(todo)}] {mark} {q['id']:30} {rec['e2e_s']:6.1f}s "
+            mark = rec["status"].upper()
+            err = f" ERROR {rec['error'][:70]}" if rec["error"] else ""
+            print(f"[{i}/{len(todo)}] {mark:5} {q['id']:30} {rec['e2e_s']:6.1f}s "
                   f"in={rec['input_tokens']} out={rec['output_tokens']} tools={rec['tools_called']}{err}",
                   flush=True)
+        infra_streak = infra_streak + 1 if rec["status"] == "error" else 0
+        if infra_streak >= max_infra_failures:
+            print(f"{infra_streak} infrastructure errors in a row: stopping. These questions are marked "
+                  "'error' and will be run again next time.")
+            break
         if sleep:
             time.sleep(sleep)
     return results

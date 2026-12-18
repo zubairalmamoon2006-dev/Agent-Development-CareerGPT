@@ -9,7 +9,12 @@ from .common import TOOL_COLLECTION, mean, pct, rate, read_jsonl
 
 def summarize(model_dir: str | Path, gpu_hour_usd_ref: float = 0.0) -> dict:
     d = Path(model_dir)
-    qs = [q for q in read_jsonl(d / "questions.jsonl") if not str(q["id"]).startswith("load")]
+    from .runner import latest_records, status_of
+    allq = [q for q in latest_records(d / "questions.jsonl") if not str(q["id"]).startswith("load")]
+    # infrastructure errors (server down / hung) say nothing about the model: report them
+    # separately and leave them out of every accuracy, latency and token figure
+    infra = [q for q in allq if status_of(q) == "error"]
+    qs = [q for q in allq if status_of(q) != "error"]
     calls = [c for c in read_jsonl(d / "calls.jsonl") if c.get("phase") == "question"]
     sessions = read_jsonl(d / "sessions.jsonl")
     meta = sessions[-1] if sessions else {}
@@ -48,7 +53,9 @@ def summarize(model_dir: str | Path, gpu_hour_usd_ref: float = 0.0) -> dict:
         "model": meta.get("model", {}), "gpu": meta.get("gpu", {}),
         "llama_build": meta.get("llama_build"), "ctx_per_slot": meta.get("ctx_per_slot"),
         "thinking": meta.get("thinking"), "sessions": len(sessions),
-        "questions": n,
+        "questions": n, "questions_infra_error": len(infra),
+        "infra_error_ids": [q["id"] for q in infra],
+        "crashes": read_jsonl(d / "crashes.jsonl"),
         "accuracy": {
             "pass_rate_strict": rate(sum(bool(q.get("passed_strict")) for q in qs), n),
             "pass_rate": rate(sum(bool(q.get("passed")) for q in qs), n),
@@ -141,7 +148,7 @@ def flat_row(s: dict) -> dict:
         "total_params_b": round((m.get("total_params") or 0) / 1e9, 2),
         "active_params_b": round((m.get("active_params") or 0) / 1e9, 2),
         "file_gb": round((m.get("file_bytes") or 0) / 1e9, 2), "ctx": s.get("ctx_per_slot"),
-        "questions": s["questions"], "pass_strict": a["pass_rate_strict"], "routing": a["routing_rate"],
+        "questions": s["questions"], "infra_errors": s.get("questions_infra_error", 0), "pass_strict": a["pass_rate_strict"], "routing": a["routing_rate"],
         "facts": a["facts_rate"], "args": a["args_rate"], "multi_tool_routing": a["multi_tool_routing_rate"],
         "invalid_tool_calls": s["tool_reliability"]["invalid_tool_calls"],
         "e2e_p50_s": l["e2e_p50_s"], "e2e_p95_s": l["e2e_p95_s"], "ttft_p50_s": l["ttft_p50_s"],
