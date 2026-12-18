@@ -185,6 +185,7 @@ drive.mount("/content/drive")
 %cd /content
 !test -d careergpt || git clone --depth 1 --branch $BRANCH $REPO_URL careergpt
 %cd /content/careergpt
+!git pull --ff-only
 !pip install -q pandas matplotlib
 """),
     code("""
@@ -218,6 +219,7 @@ display(f.head(50))
 """),
     md("## Memory over time for one model (static level vs peaks while answering)"),
     code("""
+%matplotlib inline
 import matplotlib.pyplot as plt
 MODEL = cmp["key"].iloc[0]
 m = pd.read_csv(RES / MODEL / "memory.csv")
@@ -226,15 +228,16 @@ fig, ax = plt.subplots(figsize=(11, 4))
 ax.plot(m["t"] / 60, m["gpu_used_mib"], lw=0.8, label="GPU used (all)")
 ax.plot(m["t"] / 60, m["server_gpu_mib"], lw=0.8, label="llama-server GPU")
 ax.plot(m["t"] / 60, m["python_rss_mib"], lw=0.8, label="Python RSS (Chroma + embedder + agent)")
+ax.plot(m["t"] / 60, m["host_used_mib"], lw=0.8, label="RAM used (whole machine, 12.7 GB on Colab)")
 ax.set_xlabel("minutes"); ax.set_ylabel("MiB"); ax.legend(frameon=False); ax.set_title(MODEL, loc="left")
 plt.show()
 """),
     md("## Per question: time and context used"),
     code("""
-import json
-q = pd.DataFrame([json.loads(l) for l in open(RES / MODEL / "questions.jsonl")])
-display(q[["id", "category", "passed_strict", "tools_ok", "terms_ok", "e2e_s", "llm_calls",
-           "input_tokens", "output_tokens", "max_context_tokens", "max_kv_used_mib", "dynamic_gpu_mib",
+from colab_bench.bench.runner import scored_records   # latest attempt, current scoring
+q = pd.DataFrame(scored_records(RES / MODEL / "questions.jsonl"))
+display(q[["id", "category", "status", "empty_answer", "e2e_s", "llm_calls",
+           "input_tokens", "output_tokens", "max_context_tokens", "dynamic_gpu_mib",
            "error"]].sort_values("e2e_s", ascending=False).head(30))
 """),
     md("""
