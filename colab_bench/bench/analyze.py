@@ -41,7 +41,9 @@ def compare(root: Path, gpu_hour_usd: float = 0.0, charts: bool = True) -> list[
     root = Path(root)
     out = root / "_comparison"
     out.mkdir(parents=True, exist_ok=True)
-    sums = {d.name: summarize(d, gpu_hour_usd) for d in model_dirs(root)}
+    # summaries go to _comparison/summaries/, never into the model folders: a friend's
+    # folder added as a Drive shortcut is read-only (shared as Viewer)
+    sums = {d.name: summarize(d, gpu_hour_usd, out / "summaries" / f"{d.name}.json") for d in model_dirs(root)}
     if not sums:
         print(f"no model results under {root}")
         return []

@@ -90,17 +90,39 @@ Run these only if you still have GPU time: cell **9** (context sweep, about 10 m
 
 ## 8. Send the results back
 
-Add a new code cell at the end, put this in it and run it (use your model name):
+Your results stay in **your own Drive**, in `My Drive/careergpt_bench/results/<your model>/`
+(for example `results/qwen3.8-27b-iq3/`).
+
+**Option A (preferred): share the folder.** In Drive, open `careergpt_bench/results/`,
+right-click your model's folder (`qwen3.8-27b-iq3` or `gemma4-31b-iq3`) > **Share**, add **only
+Zubair's email**, set it to **Viewer** and press Send. Don't use "Anyone with the link". If you
+run more questions later, he sees the new results automatically.
+
+**Option B: send a zip.** Add a new code cell at the end and run:
 
 ```python
 MODEL = "qwen3.8-27b-iq3"   # or "gemma4-31b-iq3"
 !cd /content/drive/MyDrive/careergpt_bench/results && zip -qr ../{MODEL}_results.zip {MODEL} && ls -lh ../{MODEL}_results.zip
 ```
 
-In Drive you'll find `My Drive/careergpt_bench/<model>_results.zip`. Share it **only with
-Zubair** (right-click > Share > add his email, "Viewer"). It contains the agent's answers,
-which can quote resume text, so treat it like the database file.
+Then share `My Drive/careergpt_bench/<model>_results.zip` with Zubair only, as Viewer.
 
-Then delete `chroma_db_bge.zip` from your Drive and empty the trash.
+The results contain the agent's answers, which can quote resume text, so treat them like the
+database file.
 
-Finally, **Runtime > Disconnect and delete runtime**, so the GPU is released.
+When you're done:
+- delete `chroma_db_bge.zip` from your Drive and empty the trash;
+- **Runtime > Disconnect and delete runtime**, so the GPU is released.
+
+---
+
+## For Zubair: putting the shared results next to yours
+
+- **Folder shared (option A):** in Drive, open **Shared with me**, right-click the friend's model
+  folder > **Organize > Add shortcut**, and choose `My Drive/careergpt_bench/results/`. The
+  shortcut must keep the folder's name (`qwen3.8-27b-iq3` / `gemma4-31b-iq3`).
+- **Zip sent (option B):** download it and unzip it into `My Drive/careergpt_bench/results/`, so
+  you get `results/<model>/questions.jsonl`.
+
+Then run `02_analyse_results.ipynb`. It reads every `results/<model>/` folder, shortcuts included,
+and writes nothing into them: tables, charts and per-model summaries go to `results/_comparison/`.

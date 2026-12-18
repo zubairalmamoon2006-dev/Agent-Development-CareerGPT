@@ -312,3 +312,22 @@ def test_log_written_locally_and_copied(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         s.start(timeout=30)
     assert "out of memory" in s.log_dest.read_text()
+
+
+def test_summarize_read_only_folder(tmp_path, monkeypatch):
+    from colab_bench.bench.common import append_jsonl
+    append_jsonl(tmp_path / "m" / "questions.jsonl", {"id": "b", "error": "", "passed_strict": True,
+                                                      "passed": True, "e2e_s": 3.0, "tools_called": []})
+    real_write = Path.write_text
+
+    def no_write(self, *a, **k):
+        if self.parent == tmp_path / "m":
+            raise PermissionError(13, "Permission denied")
+        return real_write(self, *a, **k)
+    monkeypatch.setattr(Path, "write_text", no_write)
+    s = summary.summarize(tmp_path / "m")                     # read-only: no crash
+    assert s["questions"] == 1
+    from colab_bench.bench.analyze import compare
+    compare(tmp_path, charts=False)
+    assert (tmp_path / "_comparison" / "summaries" / "m.json").exists()
+    assert not (tmp_path / "m" / "summary.json").exists()

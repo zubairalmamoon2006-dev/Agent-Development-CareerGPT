@@ -7,7 +7,7 @@ from pathlib import Path
 from .common import TOOL_COLLECTION, mean, pct, rate, read_jsonl
 
 
-def summarize(model_dir: str | Path, gpu_hour_usd_ref: float = 0.0) -> dict:
+def summarize(model_dir: str | Path, gpu_hour_usd_ref: float = 0.0, out_path: str | Path | None = None) -> dict:
     d = Path(model_dir)
     from .runner import latest_records, status_of
     allq = [q for q in latest_records(d / "questions.jsonl") if not str(q["id"]).startswith("load")]
@@ -134,7 +134,13 @@ def summarize(model_dir: str | Path, gpu_hour_usd_ref: float = 0.0) -> dict:
         "context_sweep": read_jsonl(d / "context_sweep.jsonl"),
         "ctx_memory_sweep": read_jsonl(d / "ctx_memory_sweep.jsonl"),
     }
-    (d / "summary.json").write_text(json.dumps(s, indent=2, default=str), encoding="utf-8")
+    # A folder shared with you as Viewer (a Drive shortcut) is read-only: write elsewhere then.
+    target = Path(out_path) if out_path else d / "summary.json"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(s, indent=2, default=str), encoding="utf-8")
+    except OSError as e:
+        print(f"note: could not write {target} ({e.strerror}); summary kept in memory only")
     return s
 
 
